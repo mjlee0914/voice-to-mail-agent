@@ -119,10 +119,11 @@ src/
 | Area                | Stack                                          |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (OpenAI multimodal audio-in) |
+| Model               | `init_chat_model` (Gemini 3.5 Flash, audio-in) |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
 | Frontend            | Jinja2                                         |
 | State Persistence   | PostgreSQL (`AsyncPostgresSaver`)              |
+| Observability       | Langfuse (LLM tracing)                         |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -136,7 +137,8 @@ src/
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
 - PostgreSQL
-- OpenAI API key (audio-capable model)
+- Gemini API key from [Google AI Studio](https://aistudio.google.com/) (free daily quota)
+- [Langfuse](https://langfuse.com/) (self-hosted or Cloud) + API keys
 
 ### Installation
 
