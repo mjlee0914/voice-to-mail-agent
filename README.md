@@ -1,5 +1,7 @@
 <a id="readme-top"></a>
 
+<p align="right"><strong>English</strong> | <a href="README.ko.md">한국어</a></p>
+
 <!-- PROJECT SHIELDS -->
 ![Status](https://img.shields.io/badge/status-WIP%20(v1)-orange)
 ![Python](https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white)
@@ -22,6 +24,12 @@
 </div>
 
 > 🚧 **Work in progress.** This README is a draft. Sections marked _(planned)_ describe the intended design, not finished features.
+
+<!-- SCREENSHOT -->
+<div align="center">
+  <img src="docs/images/ui-mockup.png" alt="UI mockup: voice upload, pipeline progress, critic scores, final email, and contacts" width="900" />
+  <p><em>UI mockup (static HTML with fake data). Not connected to the agent yet.</em></p>
+</div>
 
 <!-- TABLE OF CONTENTS -->
 <details>
