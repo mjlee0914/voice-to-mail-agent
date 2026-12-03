@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>voice-to-mail-agent</title>
+  <!-- MOCKUP: 가짜 데이터로 만든 정적 화면. 나중에 Jinja2 변수({{ ... }})로 교체 -->
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2328;
+      --muted: #656d76;
+      --line: #d8dee4;
+      --primary: #2f5bea;
+      --primary-soft: #eaf0ff;
+      --ok: #1a7f37;
+      --ok-soft: #e6f4ea;
+      --warn: #9a6700;
+      --warn-soft: #fff4d6;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    header .tag {
+      font-size: 12px;
+      color: var(--warn);
+      background: var(--warn-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    main {
+      max-width: 1200px;
+      margin: 24px auto;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .col { display: grid; gap: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 15px;
+      margin: 0 0 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+    input[type="text"], select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .dropzone {
+      border: 2px dashed var(--line);
+      border-radius: var(--radius);
+      padding: 24px 12px;
+      text-align: center;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .dropzone:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .dropzone strong { color: var(--text); display: block; margin-top: 4px; }
+    .lang-toggle { display: flex; gap: 8px; }
+    .lang-toggle label {
+      flex: 1;
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      text-align: center;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .lang-toggle input { display: none; }
+    .lang-toggle input:checked + span { color: var(--primary); font-weight: 600; }
+    .lang-toggle label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+    button.primary {
+      width: 100%;
+      margin-top: 18px;
+      padding: 10px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+
+    /* pipeline */
+    .steps { list-style: none; margin: 0; padding: 0; }
+    .steps li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .steps .dot {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 2px solid var(--line);
+      display: grid; place-items: center;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .steps li.done { color: var(--text); }
+    .steps li.done .dot { background: var(--ok); border-color: var(--ok); color: #fff; }
+    .steps li.running { color: var(--primary); font-weight: 600; }
+    .steps li.running .dot { border-color: var(--primary); animation: pulse 1s infinite; }
+    .steps li.loop .dot { background: var(--warn); border-color: var(--warn); color: #fff; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--primary-soft); } }
+
+    /* history */
+    .history { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+    .history li {
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .history li:first-child { border-top: 0; }
+    .history code { color: var(--muted); }
+    .history .badge { align-self: center; white-space: nowrap; }
+
+    /* result */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 14px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    .transcript {
+      background: var(--bg);
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-size: 14px;
+      margin: 0 0 14px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .badge.ok { color: var(--ok); background: var(--ok-soft); }
+    .badge.warn { color: var(--warn); background: var(--warn-soft); }
+    .badge.info { color: var(--primary); background: var(--primary-soft); }
+
+    .score-row {
+      display: grid;
+      grid-template-columns: 70px 1fr 40px;
+      gap: 10px;
+      align-items: center;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .bar { height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+    .bar span { display: block; height: 100%; border-radius: 999px; }
+    .feedback {
+      font-size: 13px;
+      color: var(--muted);
+      border-left: 3px solid var(--line);
+      padding-left: 10px;
+      margin: 4px 0 16px;
+    }
+
+    .mail {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .mail-head {
+      padding: 12px 16px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      font-size: 14px;
+    }
+    .mail-head div { margin: 2px 0; }
+    .mail-head span { color: var(--muted); display: inline-block; width: 64px; }
+    .mail-body { padding: 16px; font-size: 14px; white-space: pre-line; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 500; font-size: 13px; }
+    tr.new td { background: var(--ok-soft); }
+
+    .hidden { display: none; }
+    .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 40px 0; }
+
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎙️ voice-to-mail-agent</h1>
+    <span class="tag">MOCKUP · fake data</span>
+  </header>
+
+  <main>
+    <!-- LEFT: 입력 · 진행 상태 · 이력 -->
+    <div class="col">
+      <section class="card">
+        <h2>새 음성 메모</h2>
+        <form id="upload-form">
+          <div class="dropzone" id="dropzone">
+            🎧 음성 파일을 끌어다 놓거나 클릭
+            <strong id="file-name">memo_kim_report.m4a</strong>
+            <input type="file" id="file-input" accept="audio/*" hidden />
+          </div>
+
+          <label for="thread-id">thread_id</label>
+          <input type="text" id="thread-id" value="thread-20261203-001" />
+
+          <label>보낼 언어</label>
+          <div class="lang-toggle">
+            <label><input type="radio" name="lang" value="ko" checked /><span>한국어</span></label>
+            <label><input type="radio" name="lang" value="en" /><span>English</span></label>
+          </div>
+
+          <button type="submit" class="primary" id="run-btn">메일 생성하기</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>진행 상태</h2>
+        <ol class="steps" id="steps">
+          <li data-step="0" class="done"><span class="dot">✓</span>1. process_audio — 음성 분석</li>
+          <li data-step="1" class="done"><span class="dot">✓</span>2. sync_contacts — 주소록 동기화</li>
+          <li data-step="2" class="done"><span class="dot">✓</span>3. critique_draft — 품질 검수</li>
+          <li data-step="3" class="done loop"><span class="dot">↻</span>4. refine_draft — 초안 보완 (1회)</li>
+          <li data-step="4" class="done"><span class="dot">✓</span>5. send_email — 발송</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>최근 이력</h2>
+        <ul class="history">
+          <li><span>김부장님 보고서 마감 안내<br /><code>thread-20261203-001</code></span><span class="badge ok">4점</span></li>
+          <li><span>Meeting reschedule request<br /><code>thread-20261202-003</code></span><span class="badge ok">5점</span></li>
+          <li><span>박대리 자료 요청<br /><code>thread-20261202-001</code></span><span class="badge warn">3점 · 2회</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- RIGHT: 결과 -->
+    <div class="col">
+      <section class="card hidden" id="empty-state">
+        <p class="empty">⏳ 처리 중... 결과가 여기에 표시돼요.</p>
+      </section>
+
+      <div class="col" id="result">
+        <div class="grid-2">
+          <section class="card">
+            <h2>추출 결과 <span class="badge info">process_audio</span></h2>
+            <p class="transcript">“김부장님한테 이번 분기 보고서 금요일까지 보내달라고 메일 좀 보내줘. 정중하게.”</p>
+            <dl>
+              <dt>수신자</dt><dd>김민수 부장</dd>
+              <dt>이메일</dt><dd>minsu.kim@example.com <span class="badge ok">주소록 매칭</span></dd>
+              <dt>용건</dt><dd>분기 보고서 제출 요청</dd>
+              <dt>마감 기한</dt><dd>2026-12-05 (금)</dd>
+            </dl>
+          </section>
+
+          <section class="card">
+            <h2>품질 검수 <span class="badge ok">통과 · 4점</span></h2>
+
+            <div class="score-row">
+              <span>1차</span>
+              <div class="bar"><span style="width: 40%; background: var(--warn)"></span></div>
+              <strong>2점</strong>
+            </div>
+            <p class="feedback">마감 기한이 빠져 있고, 요청 문장이 다소 직설적임.</p>
+
+            <div class="score-row">
+              <span>2차</span>
+              <div class="bar"><span style="width: 80%; background: var(--ok)"></span></div>
+              <strong>4점</strong>
+            </div>
+            <p class="feedback">기한 명시 · 공손한 어조 확인. 기준(4점) 통과.</p>
+
+            <dl>
+              <dt>기준</dt><dd>4점 이상 통과 · 최대 2회 보완</dd>
+              <dt>보완 횟수</dt><dd>1 / 2</dd>
+            </dl>
+          </section>
+        </div>
+
+        <section class="card">
+          <h2>최종 메일 <span class="badge ok">발송 완료 (콘솔 로깅)</span></h2>
+          <div class="mail">
+            <div class="mail-head">
+              <div><span>받는 사람</span>김민수 부장 &lt;minsu.kim@example.com&gt;</div>
+              <div><span>제목</span>[요청] 4분기 보고서 제출 기한 안내 (12/5 금)</div>
+            </div>
+            <div class="mail-body">김민수 부장님, 안녕하십니까.
+
+바쁘신 와중에 연락드려 죄송합니다.
+4분기 보고서를 12월 5일(금)까지 전달해 주시면 감사하겠습니다.
+
+혹시 일정 조율이 필요하시면 편하게 말씀 부탁드립니다.
+
+감사합니다.
+이명지 드림</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>주소록 <span class="badge info">sync_contacts</span></h2>
+          <table>
+            <thead>
+              <tr><th>이름</th><th>직함</th><th>이메일</th><th>상태</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>김민수</td><td>부장</td><td>minsu.kim@example.com</td><td><span class="badge ok">매칭</span></td></tr>
+              <tr><td>박지훈</td><td>대리</td><td>jihoon.park@example.com</td><td>—</td></tr>
+              <tr class="new"><td>Emily Chen</td><td>Manager</td><td>emily.chen@example.com</td><td><span class="badge info">신규 등록</span></td></tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // MOCKUP 전용: 실제 API 호출 없이 진행 상태 애니메이션만 흉내냄
+    const fileInput = document.getElementById("file-input");
+    const fileName = document.getElementById("file-name");
+    document.getElementById("dropzone").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files[0]) fileName.textContent = fileInput.files[0].name;
+    });
+
+    const steps = [...document.querySelectorAll("#steps li")];
+    const result = document.getElementById("result");
+    const emptyState = document.getElementById("empty-state");
+    const runBtn = document.getElementById("run-btn");
+
+    // 실행 순서: 분석 → 주소록 → 검수(2점) → 보완 → 검수(4점) → 발송
+    const sequence = [0, 1, 2, 3, 2, 4];
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    document.getElementById("upload-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      runBtn.disabled = true;
+      runBtn.textContent = "처리 중...";
+      result.classList.add("hidden");
+      emptyState.classList.remove("hidden");
+      steps.forEach((li) => {
+        li.className = "";
+        li.querySelector(".dot").textContent = "";
+      });
+
+      for (const i of sequence) {
+        steps.forEach((li) => li.classList.remove("running"));
+        steps[i].classList.add("running");
+        await wait(700);
+        steps[i].classList.remove("running");
+        steps[i].classList.add("done");
+        steps[i].querySelector(".dot").textContent = "✓";
+        if (i === 3) {
+          steps[i].classList.add("loop");
+          steps[i].querySelector(".dot").textContent = "↻";
+        }
+      }
+
+      emptyState.classList.add("hidden");
+      result.classList.remove("hidden");
+      runBtn.disabled = false;
+      runBtn.textContent = "메일 생성하기";
+    });
+  </script>
+</body>
+</html>
