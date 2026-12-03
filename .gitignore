@@ -1,0 +1,6 @@
+.venv/
+.specstory/
+.env
+
+docs/CLAUDE.md
+docs/ROADMAP.md
