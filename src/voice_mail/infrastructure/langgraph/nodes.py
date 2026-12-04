@@ -1,0 +1,102 @@
+"""노드 함수 모음"""
+import base64
+from langchain_core.messages import HumanMessage, SystemMessage
+from shared.infra.llm import get_llm
+from voice_mail.domain.repository.contacts_repository import ContactsRepository
+from voice_mail.domain.state import VoiceMailState
+from voice_mail.infrastructure.langgraph.schemas import AudioExtraction
+from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT
+
+def _encode_audio(audio_path: str) -> str:
+    """파일경로를 받아서 base64 문자열을 돌려준다. (내부 헬퍼)"""
+    
+    # rb = read + binary - 파일을 바이너리로 열어서 읽기.
+    # with open: 블록이 끝나면 파일 자동으로 닫아줌
+    #   파일 열린 동안 OS는 파일을 위한 자원을 붙잡고 있음
+    #   f.read()가 끝나면 데이터는 audio_bytes에 이미 복사된 상태
+    #   -> base64.b64encode(audio_bytes)는 파일 없이 메모리만 사용하므로 파일 계속 열어 둘 필요 x
+    with open(audio_path, "rb") as f:
+        audio_bytes = f.read()
+    
+    encoded = base64.b64encode(audio_bytes)
+
+    return encoded.decode("utf-8")
+
+
+async def process_audio_node(state: VoiceMailState)-> dict:
+    """음성파일 -> 받아쓰기 + 수신자/기한 추출 + 메일 초안"""
+    audio_b64 = _encode_audio(state["audio_path"])
+
+    message = HumanMessage(content=[
+        {
+            "type": "text",
+            "text": "이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
+        },
+        {
+            "type": "audio",
+            "base64": audio_b64,
+            "mime_type": "audio/wav"
+        }
+    ])
+
+    structured_llm = get_llm().with_structured_output(AudioExtraction)
+    
+    result = await structured_llm.ainvoke([
+        SystemMessage(content=PROCESS_AUDIO_PROMPT),
+        message,
+    ])
+
+    return {
+        "transcript": result.transcript,
+        "recipient_name": result.recipient_name,
+        "spoken_email": result.spoken_email,
+        "draft_subject": result.draft_subject,
+        "draft_body": result.draft_body,
+        "deadline": result.deadline
+    }
+
+def make_sync_contacts_node(contacts_repo: ContactsRepository):
+    """repo를 기억하는 sync_contacts 노드를 만들어 돌려준다"""
+
+    # LLM을 부르지 않아서 await 할게 없음 (기다릴 일이 없다)
+    async def sync_contacts_node(state: VoiceMailState) -> dict:
+        name = state["recipient_name"]
+        email = await contacts_repo.find_email(name)
+
+        if email:
+            status = "matched"
+        elif state["spoken_email"]:
+            email, status = state["spoken_email"], "registered"
+            await contacts_repo.register(name, email)
+        else:
+            email, status = "unknown@company.example", "guessed"
+        
+        return {
+            "recipient_email": email,
+            "contact_status": status,
+            "contacts": await contacts_repo.list_all()
+        }
+    
+    return sync_contacts_node
+
+async def critique_draft_node(state: VoiceMailState) -> dict:
+    ...
+
+async def refine_draft_node(state: VoiceMailState) -> dict:
+    ...
+
+async def send_email_node(state: VoiceMailState) -> dict:
+    ...
+
+# HITL
+async def human_review_node(state: VoiceMailState) -> dict:
+    ...
+
+# callback - fatal_error / warnings
+async def notify_node(state: VoiceMailState) -> dict:
+    ...
+
+if __name__ == "__main__":
+    import asyncio
+    result = asyncio.run(process_audio_node({"audio_path": "../data/samples/ko_female_normal.wav"}))
+    print(result)
