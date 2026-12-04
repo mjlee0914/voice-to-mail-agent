@@ -15,7 +15,7 @@
   <h3 align="center">🎙️ voice-to-mail-agent</h3>
 
   <p align="center">
-    Voice memo → business email agent with LangGraph self-correction, bilingual (KO/EN).
+    Voice memo → business email agent with LangGraph self-correction and human-in-the-loop approval.
     <br />
     <a href="#usage"><strong>Usage »</strong></a>
     ·
@@ -67,8 +67,10 @@ Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, an
 - 🎧 **Audio-in**: sends the audio directly to a multimodal chat model (`init_chat_model`) to get the transcript, recipient, subject, and body.
 - 📇 **Contact sync**: matches the recipient against the address book and registers new contacts automatically.
 - 🔁 **Self-correction**: a critic node scores the draft (1–5) for formality, clarity, and deadlines; low-scoring drafts are refined (up to 2 times).
+- 🙋 **Human-in-the-loop**: before sending, the graph pauses (`interrupt`) and a review link is posted to Slack. The reviewer edits the draft on a web page and approves it; the graph resumes from the PostgreSQL checkpoint.
+- 🔔 **Callback node**: problems are reported to the user without crashing the run. Fatal ones end the run with a clear message; others become warnings while the flow continues.
 - 💾 **Persistence**: graph state is saved to PostgreSQL with `AsyncPostgresSaver` and served through a FastAPI REST API.
-- 🌐 **Bilingual (KO ↔ EN)** _(planned)_: speak in Korean, send in English, with language-specific critic rules.
+- 🌐 **Bilingual (KO ↔ EN)** _(planned, v2)_: speak in Korean, send in English, with language-specific critic rules.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -87,9 +89,14 @@ Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, an
    │
    └─ score ≥ 4 or 2 loops reached
    ▼
-[5. send_email]      log & record delivery
-   ▼
-[END]  (final state snapshot saved to PostgreSQL)
+[human_review] ⏸ interrupt   Slack gets a review link → web page: edit the draft & approve
+   │  (graph resumes from the PostgreSQL checkpoint)
+   ├─ approve (with edits) ──▶ [5. send_email]   log & record delivery ──▶ [END]
+   └─ reject ────────────────▶ [END]
+
+ ⚠️ fatal problem at any step (e.g. silent audio) ──▶ [notify] tells the user ──▶ [END]
+ ⚠️ non-fatal problems (guessed email, quality below threshold, Slack failure)
+    are recorded as warnings and shown to the user — the flow keeps going
 ```
 
 ### Architecture
@@ -111,7 +118,8 @@ src/
     └── infrastructure/
         ├── langgraph/       # nodes & workflow graph
         ├── contacts/        # address book repository
-        └── mail/            # email sender
+        ├── mail/            # email sender
+        └── slack/           # review-link notifier (Incoming Webhook)
 ```
 
 ### Built With
@@ -119,10 +127,12 @@ src/
 | Area                | Stack                                          |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (OpenAI multimodal audio-in) |
+| Model               | `init_chat_model` (Gemini 3.5 Flash, audio-in) |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
-| Frontend            | Jinja2                                         |
+| Frontend            | Jinja2 (draft review & approval page)          |
+| Notification        | Slack Incoming Webhook                         |
 | State Persistence   | PostgreSQL (`AsyncPostgresSaver`)              |
+| Observability       | Langfuse (LLM tracing, optional)               |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -136,7 +146,9 @@ src/
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
 - PostgreSQL
-- OpenAI API key (audio-capable model)
+- Gemini API key from [Google AI Studio](https://aistudio.google.com/) (free daily quota)
+- Slack Incoming Webhook URL (for review links)
+- _(optional)_ [Langfuse](https://langfuse.com/) (self-hosted or Cloud) + API keys
 
 ### Installation
 
@@ -165,10 +177,19 @@ src/
 
 _(planned)_
 
-| Method | Endpoint                             | Description                                              |
-| ------ | ------------------------------------ | -------------------------------------------------------- |
-| `POST` | `/v1/voice-mail/process`             | Process a voice file with a `thread_id`                  |
-| `GET`  | `/v1/voice-mail/{thread_id}/history` | Execution history, final email, updated contacts         |
+| Method | Endpoint                              | Description                                                         |
+| ------ | ------------------------------------- | ------------------------------------------------------------------- |
+| `POST` | `/v1/voice-mail/process`              | Run the graph for a voice file path + `thread_id`; stops at review and sends the Slack link |
+| `GET`  | `/v1/voice-mail/{thread_id}/review`   | Review page (Jinja2): the current draft in editable fields          |
+| `POST` | `/v1/voice-mail/{thread_id}/approval` | Form submit: approve (with edits) or reject → resumes the graph     |
+| `GET`  | `/v1/voice-mail/{thread_id}/history`  | Execution history, final email, updated contacts                    |
+
+_Review/approval endpoint names are tentative._
+
+<div align="center">
+  <img src="docs/images/review-mockup.png" alt="Review page mockup: callback warning, editable draft, approve/reject buttons, self-correction history, Slack message" width="900" />
+  <p><em>Review page mockup (static HTML with fake data, <a href="docs/mockups/review.html">source</a>). Opened from the Slack link.</em></p>
+</div>
 
 _Demo GIF and screenshots will be added here._
 
@@ -182,12 +203,13 @@ _Demo GIF and screenshots will be added here._
   - [ ] Contact sync
   - [ ] Self-correction loop (conditional edge)
   - [ ] `AsyncPostgresSaver` + FastAPI API
-  - [ ] Jinja2 UI
-  - [ ] KO ↔ EN translation
+  - [ ] Callback node (report problems without stopping)
+  - [ ] Human-in-the-loop: Slack review link → edit & approve on a Jinja2 page
 - [ ] **v2** — Evidence & differentiation
+  - [ ] KO ↔ EN translation
   - [ ] Measure self-correction effect (before / after scores)
   - [ ] Critic reliability check
-  - [ ] Streaming progress (SSE), human-in-the-loop approval
+  - [ ] Streaming progress (SSE)
 - [ ] **v3** — Production-ready
   - [ ] Real email sending (Gmail API / SMTP) with approval
   - [ ] Docker Compose, GitHub Actions CI
@@ -200,7 +222,17 @@ _Demo GIF and screenshots will be added here._
 <!-- DESIGN DECISIONS -->
 ## Design Decisions
 
-_To be filled in as decisions are made (e.g., translation strategy, language-specific critic rules)._
+| Decision | Why |
+| --- | --- |
+| **Gemini 3.5 Flash** for audio-in (instead of the brief's OpenAI audio model) | Tutor instruction; free daily quota via Google AI Studio. `init_chat_model` keeps the graph provider-agnostic. |
+| **Self-correction is the core** | The critic ⇄ refine loop is what turns a rough voice memo into a sendable email, so it gets the most attention. |
+| **HITL via a Slack link, not Slack buttons** | Buttons inside Slack need Slack App Interactivity and a public URL (e.g. ngrok). A link to our own Jinja2 page needs only an Incoming Webhook, and the click goes straight to FastAPI. |
+| **Reviewer edits the draft directly** | The human is the final authority: the edited subject/body is passed back with `Command(resume=...)` and overwrites the draft in state. |
+| **`POST /process` returns while waiting for review** | Differs from the brief ("run the whole pipeline at once") because HITL was added; the approval endpoint runs the rest. |
+| **Slack is sent from the application service, not inside the interrupt node** | On resume, the node that called `interrupt()` runs again from the top, so a side effect inside it would happen twice. |
+| **Callback node: fatal vs. warning** | Only problems that make the rest meaningless (e.g. silent audio) end the run; everything else is recorded and shown, so a review can still happen. |
+
+_More decisions (translation strategy, language-specific critic rules) will be added in v2._
 
 <!-- LICENSE -->
 ## License

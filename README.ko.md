@@ -15,7 +15,7 @@
   <h3 align="center">🎙️ voice-to-mail-agent</h3>
 
   <p align="center">
-    음성 메모를 비즈니스 이메일로 바꿔주는 에이전트 — LangGraph Self-Correction · 한↔영 이중 언어
+    음성 메모를 비즈니스 이메일로 바꿔주는 에이전트 — LangGraph Self-Correction · 사람 승인(HITL)
     <br />
     <a href="#사용법"><strong>사용법 »</strong></a>
     ·
@@ -67,8 +67,10 @@ _"김부장님한테 보고서 금요일까지 보내달라고 메일 보내줘"
 - 🎧 **Audio-in**: 오디오를 멀티모달 챗 모델(`init_chat_model`)에 직접 넣어 전사 원문 · 수신자 · 제목 · 본문을 추출해요.
 - 📇 **주소록 동기화**: 수신자를 주소록과 매칭하고, 없으면 새 연락처로 자동 등록해요.
 - 🔁 **Self-Correction**: Critic 노드가 격식 · 명확성 · 기한 포함 여부를 1~5점으로 채점하고, 점수가 낮으면 초안을 보완해요 (최대 2회).
+- 🙋 **Human-in-the-loop**: 발송 직전에 그래프가 멈추고(`interrupt`) Slack으로 검토 링크를 보내요. 검토자가 웹 페이지에서 초안을 직접 수정하고 승인하면, PostgreSQL 체크포인트에서 그래프가 이어서 실행돼요.
+- 🔔 **콜백 노드**: 문제가 생겨도 실행을 죽이지 않고 사용자에게 알려요. 치명적인 문제는 이유를 알리고 끝내고, 나머지는 경고로 남긴 채 계속 진행해요.
 - 💾 **상태 저장**: `AsyncPostgresSaver`로 그래프 상태를 PostgreSQL에 저장하고, FastAPI REST API로 서빙해요.
-- 🌐 **한↔영 이중 언어** _(예정)_: 한국어로 말해도 영어 메일을 보낼 수 있고, 언어별 Critic 기준을 적용해요.
+- 🌐 **한↔영 이중 언어** _(예정, v2)_: 한국어로 말해도 영어 메일을 보낼 수 있고, 언어별 Critic 기준을 적용해요.
 
 <p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
@@ -87,9 +89,14 @@ _"김부장님한테 보고서 금요일까지 보내달라고 메일 보내줘"
    │
    └─ 4점 이상 or 2회 도달
    ▼
-[5. send_email]      로깅 · 발송 완료 기록
-   ▼
-[END]  (PostgreSQL에 최종 상태 스냅샷 저장)
+[human_review] ⏸ interrupt   Slack으로 검토 링크 전송 → 웹 페이지에서 초안 수정 · 승인
+   │  (PostgreSQL 체크포인트에서 그래프 재개)
+   ├─ 승인 (수정 반영) ──▶ [5. send_email]   로깅 · 발송 완료 기록 ──▶ [END]
+   └─ 반려 ──────────────▶ [END]
+
+ ⚠️ 어느 단계든 치명적 문제 (예: 무음 오디오) ──▶ [notify] 사용자에게 알림 ──▶ [END]
+ ⚠️ 치명적이지 않은 문제 (추정 이메일, 품질 기준 미달, Slack 전송 실패)
+    → 경고로 기록해 사용자에게 보여주고, 흐름은 멈추지 않음
 ```
 
 ### 아키텍처
@@ -111,7 +118,8 @@ src/
     └── infrastructure/
         ├── langgraph/       # 노드 · 워크플로우 그래프
         ├── contacts/        # 주소록 저장소
-        └── mail/            # 메일 발송
+        ├── mail/            # 메일 발송
+        └── slack/           # 검토 링크 알림 (Incoming Webhook)
 ```
 
 ### 기술 스택
@@ -119,10 +127,12 @@ src/
 | 영역                | 기술                                           |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (OpenAI Multimodal Audio-in) |
+| Model               | `init_chat_model` (Gemini 3.5 Flash Audio-in)  |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
-| Frontend            | Jinja2                                         |
+| Frontend            | Jinja2 (초안 검토 · 승인 페이지)               |
+| Notification        | Slack Incoming Webhook                         |
 | State Persistence   | PostgreSQL (`AsyncPostgresSaver`)              |
+| Observability       | Langfuse (LLM tracing, 선택)                   |
 
 <p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
@@ -136,7 +146,9 @@ src/
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
 - PostgreSQL
-- OpenAI API 키 (오디오 입력 지원 모델)
+- [Google AI Studio](https://aistudio.google.com/)에서 발급한 Gemini API 키 (하루 무료 쿼터)
+- Slack Incoming Webhook URL (검토 링크 전송용)
+- _(선택)_ [Langfuse](https://langfuse.com/) (self-hosted 또는 Cloud) + API 키
 
 ### 설치
 
@@ -165,10 +177,19 @@ src/
 
 _(예정)_
 
-| Method | Endpoint                             | 설명                                    |
-| ------ | ------------------------------------ | --------------------------------------- |
-| `POST` | `/v1/voice-mail/process`             | 음성 파일과 `thread_id`로 메일 생성     |
-| `GET`  | `/v1/voice-mail/{thread_id}/history` | 실행 이력 · 최종 메일 · 갱신된 주소록   |
+| Method | Endpoint                              | 설명                                                        |
+| ------ | ------------------------------------- | ----------------------------------------------------------- |
+| `POST` | `/v1/voice-mail/process`              | 음성 파일 경로 + `thread_id`로 실행 → 검토 대기에서 멈추고 Slack 링크 전송 |
+| `GET`  | `/v1/voice-mail/{thread_id}/review`   | 검토 페이지 (Jinja2): 현재 초안을 수정 가능한 입력칸으로 표시 |
+| `POST` | `/v1/voice-mail/{thread_id}/approval` | form 제출: 승인(수정 반영) 또는 반려 → 그래프 재개          |
+| `GET`  | `/v1/voice-mail/{thread_id}/history`  | 실행 이력 · 최종 메일 · 갱신된 주소록                       |
+
+_검토 · 승인 엔드포인트 이름은 임시예요._
+
+<div align="center">
+  <img src="docs/images/review-mockup.png" alt="검토 페이지 목업: 콜백 경고, 수정 가능한 초안, 승인/반려 버튼, 자가수정 이력, Slack 메시지" width="900" />
+  <p><em>검토 페이지 목업 (가짜 데이터로 만든 정적 HTML, <a href="docs/mockups/review.html">소스</a>). Slack 링크를 열면 나오는 화면이에요.</em></p>
+</div>
 
 _데모 GIF와 스크린샷은 여기에 추가할 예정이에요._
 
@@ -182,12 +203,13 @@ _데모 GIF와 스크린샷은 여기에 추가할 예정이에요._
   - [ ] 주소록 동기화
   - [ ] Self-Correction 루프 (조건부 엣지)
   - [ ] `AsyncPostgresSaver` + FastAPI API
-  - [ ] Jinja2 화면
-  - [ ] 한↔영 번역
+  - [ ] 콜백 노드 (멈추지 않고 문제 알리기)
+  - [ ] Human-in-the-loop: Slack 검토 링크 → Jinja2 페이지에서 수정 · 승인
 - [ ] **v2** — 증명 + 차별화
+  - [ ] 한↔영 번역
   - [ ] Self-Correction 효과 측정 (루프 전 / 후 점수)
   - [ ] Critic 신뢰도 검증
-  - [ ] 진행 상태 스트리밍 (SSE), HITL 발송 승인
+  - [ ] 진행 상태 스트리밍 (SSE)
 - [ ] **v3** — 실서비스화
   - [ ] 실제 메일 발송 (Gmail API / SMTP, 승인 후에만)
   - [ ] Docker Compose, GitHub Actions CI
@@ -200,7 +222,17 @@ _데모 GIF와 스크린샷은 여기에 추가할 예정이에요._
 <!-- DESIGN DECISIONS -->
 ## 설계 결정과 이유
 
-_결정할 때마다 채워 나갈 예정이에요 (예: 번역 방식, 언어별 Critic 기준)._
+| 결정 | 이유 |
+| --- | --- |
+| 오디오 입력에 **Gemini 3.5 Flash** 사용 (발제의 OpenAI 오디오 모델 대신) | 튜터님 안내. Google AI Studio 하루 무료 쿼터. `init_chat_model` 덕분에 그래프는 provider에 묶이지 않아요. |
+| **자가수정이 핵심** | 거친 음성 메모를 보낼 수 있는 메일로 만드는 게 critic ⇄ refine 루프라서, 가장 많은 공을 들여요. |
+| **HITL은 Slack 버튼이 아니라 링크로** | Slack 안의 버튼은 Slack App Interactivity와 외부 주소(ngrok 등)가 필요해요. 우리 Jinja2 페이지 링크는 Incoming Webhook만 있으면 되고, 클릭이 FastAPI로 바로 들어와요. |
+| **검토자가 초안을 직접 수정** | 최종 결정권은 사람에게 있어요. 수정한 제목 · 본문을 `Command(resume=...)`로 넘겨 state의 초안을 덮어써요. |
+| **`POST /process`는 검토 대기 상태로 응답** | HITL이 추가되어 발제("전체를 한 번에 실행")와 달라져요. 나머지는 승인 API가 실행해요. |
+| **Slack 전송은 interrupt 노드 안이 아니라 application 서비스에서** | 재개할 때 `interrupt()`를 부른 노드가 처음부터 다시 실행되므로, 노드 안의 부수효과는 두 번 일어나요. |
+| **콜백 노드: 치명적 문제 vs 경고** | 이후 단계가 의미 없어지는 문제(예: 무음 오디오)만 실행을 끝내고, 나머지는 기록 · 표시만 해서 검토까지는 갈 수 있게 해요. |
+
+_번역 방식, 언어별 Critic 기준 같은 결정은 v2에서 추가할게요._
 
 <!-- LICENSE -->
 ## 라이선스
