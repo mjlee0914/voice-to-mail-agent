@@ -127,7 +127,7 @@ src/
 | 영역                | 기술                                           |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (Gemini 3.5 Flash Audio-in)  |
+| Model               | `init_chat_model` (Gemini 3.8 Flash Audio-in)  |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
 | Frontend            | Jinja2 (초안 검토 · 승인 페이지)               |
 | Notification        | Slack Incoming Webhook                         |
@@ -227,7 +227,7 @@ _데모 GIF와 스크린샷은 여기에 추가할 예정이에요._
 
 | 결정 | 이유 |
 | --- | --- |
-| 오디오 입력에 **Gemini 3.5 Flash** 사용 (발제의 OpenAI 오디오 모델 대신) | 튜터님 안내. Google AI Studio 하루 무료 쿼터. `init_chat_model` 덕분에 그래프는 provider에 묶이지 않아요. |
+| 오디오 입력에 **Gemini Flash** 사용 (발제의 OpenAI 오디오 모델 대신) | 튜터님 안내는 Gemini 3.5 Flash (Google AI Studio, 하루 무료 쿼터). 이 프로젝트는 같은 계열의 더 새로운 **3.8 Flash**를 사용해요. `init_chat_model` 덕분에 그래프는 provider에 묶이지 않아요. |
 | **자가수정이 핵심** | 거친 음성 메모를 보낼 수 있는 메일로 만드는 게 critic ⇄ refine 루프라서, 가장 많은 공을 들여요. |
 | **HITL은 Slack 버튼이 아니라 링크로** | Slack 안의 버튼은 Slack App Interactivity와 외부 주소(ngrok 등)가 필요해요. 우리 Jinja2 페이지 링크는 Incoming Webhook만 있으면 되고, 클릭이 FastAPI로 바로 들어와요. |
 | **검토자가 초안을 직접 수정** | 최종 결정권은 사람에게 있어요. 수정한 제목 · 본문을 `Command(resume=...)`로 넘겨 state의 초안을 덮어써요. |

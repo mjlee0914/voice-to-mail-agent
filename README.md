@@ -127,7 +127,7 @@ src/
 | Area                | Stack                                          |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (Gemini 3.5 Flash, audio-in) |
+| Model               | `init_chat_model` (Gemini 3.8 Flash, audio-in) |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
 | Frontend            | Jinja2 (draft review & approval page)          |
 | Notification        | Slack Incoming Webhook                         |
@@ -227,7 +227,7 @@ _Demo GIF and screenshots will be added here._
 
 | Decision | Why |
 | --- | --- |
-| **Gemini 3.5 Flash** for audio-in (instead of the brief's OpenAI audio model) | Tutor instruction; free daily quota via Google AI Studio. `init_chat_model` keeps the graph provider-agnostic. |
+| **Gemini Flash** for audio-in (instead of the brief's OpenAI audio model) | Tutor instruction (Gemini 3.5 Flash via Google AI Studio, free daily quota); this project uses the newer **3.8 Flash** from the same family. `init_chat_model` keeps the graph provider-agnostic. |
 | **Self-correction is the core** | The critic ⇄ refine loop is what turns a rough voice memo into a sendable email, so it gets the most attention. |
 | **HITL via a Slack link, not Slack buttons** | Buttons inside Slack need Slack App Interactivity and a public URL (e.g. ngrok). A link to our own Jinja2 page needs only an Incoming Webhook, and the click goes straight to FastAPI. |
 | **Reviewer edits the draft directly** | The human is the final authority: the edited subject/body is passed back with `Command(resume=...)` and overwrites the draft in state. |
