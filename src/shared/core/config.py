@@ -7,7 +7,7 @@ class Settings:
     # LLM 모델 설정
     API_KEY: str = os.getenv("GOOGLE_API_KEY", "")
     LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "google_genai")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "gemini-3.8-flash")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "gemini-3.5-flash")
 
     # PostgreSQL 접속 정보
     DATABASE_URL: str = os.getenv(

@@ -1,4 +1,4 @@
-# gemini-3.8-flash factory
+# gemini-3.5-flash factory
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
