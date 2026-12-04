@@ -1,6 +1,6 @@
 .venv/
 .specstory/
+__pycache__/
 .env
-
 docs/CLAUDE.md
 docs/ROADMAP.md
