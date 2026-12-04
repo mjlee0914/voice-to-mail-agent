@@ -173,6 +173,47 @@
     .slack .time { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
     .slack a { color: #1264a3; word-break: break-all; }
     .caption { font-size: 12px; color: var(--muted); margin-top: 10px; }
+    a.button {
+      display: inline-block;
+      font-size: 14px;
+      padding: 9px 18px;
+      border-radius: 6px;
+      text-decoration: none;
+    }
+    a.button.primary { background: var(--primary); color: #fff; font-weight: 600; }
+    .note-small { font-size: 12px; color: var(--muted); margin: 10px 0 0; text-align: right; }
+
+    /* 승인 전 확인 창 (CSS :target, 목업용 · JS 없음) */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(31, 35, 40, 0.45);
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal:target { display: flex; }
+    .modal .box {
+      background: var(--card);
+      border-radius: 12px;
+      width: 460px;
+      padding: 24px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    }
+    .modal h3 { margin: 0 0 6px; font-size: 17px; }
+    .modal .sub-hint { font-size: 13px; color: var(--muted); margin: 0 0 16px; }
+    .modal dl { background: var(--bg); border-radius: 8px; padding: 12px 14px; }
+    .modal .warn-line {
+      font-size: 13px;
+      color: #5c4400;
+      background: var(--warn-soft);
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-top: 12px;
+    }
+    .modal .btns { justify-content: flex-end; margin-top: 18px; }
+    .modal a.button.cancel { color: var(--text); border: 1px solid var(--line); background: #fff; }
   </style>
 </head>
 <body>
@@ -229,15 +270,19 @@
 
 감사합니다.
 이명지 드림</textarea>
-        <div class="edited-note">✏️ 검토자가 수정함 (AI 원본 대비 2줄 변경)</div>
+        <div class="edited-note">💾 오후 3:15에 저장됨 · ✏️ AI 원본 대비 2줄 수정</div>
 
         <div class="actions">
-          <span class="note">반려하면 발송하지 않고 종료돼요.</span>
+          <button type="button" class="danger">반려</button>
           <div class="btns">
-            <button type="button" class="danger">반려</button>
-            <button type="button" class="primary">수정 내용으로 승인 · 발송</button>
+            <button type="button">되돌리기</button>
+            <button type="button">수정 저장</button>
+            <a class="button primary" href="#confirm">승인하고 발송</a>
           </div>
         </div>
+        <p class="note-small">
+          되돌리기: 마지막 저장 상태로 · 수정 저장: 발송하지 않고 저장만 (나중에 다시 와서 승인 가능) · 반려: 발송하지 않고 종료
+        </p>
       </section>
     </div>
 
@@ -293,5 +338,23 @@
       </section>
     </div>
   </main>
+
+  <!-- 승인 전 확인 창: "승인하고 발송" 클릭 시 열림 (목업은 #confirm 으로 확인) -->
+  <div class="modal" id="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="box">
+      <h3 id="confirm-title">이 내용으로 발송할까요?</h3>
+      <p class="sub-hint">발송 후에는 되돌릴 수 없어요.</p>
+      <dl>
+        <dt>받는 사람</dt><dd>이서연 대리</dd>
+        <dt>이메일</dt><dd>seoyeon.lee@example.com <span class="pill warn">추정</span></dd>
+        <dt>제목</dt><dd>[요청] 3분기 매출 보고서 제출 기한 안내 (12/12 금)</dd>
+      </dl>
+      <div class="warn-line">⚠️ 이메일 주소가 주소록에 없어 추정한 값이에요. 한 번 더 확인해 주세요.</div>
+      <div class="btns">
+        <a class="button cancel" href="#">취소</a>
+        <a class="button primary" href="#">발송</a>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

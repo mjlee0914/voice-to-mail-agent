@@ -181,14 +181,17 @@ _(planned)_
 | ------ | ------------------------------------- | ------------------------------------------------------------------- |
 | `POST` | `/v1/voice-mail/process`              | Run the graph for a voice file path + `thread_id`; stops at review and sends the Slack link |
 | `GET`  | `/v1/voice-mail/{thread_id}/review`   | Review page (Jinja2): the current draft in editable fields          |
-| `POST` | `/v1/voice-mail/{thread_id}/approval` | Form submit: approve (with edits) or reject → resumes the graph     |
+| `POST` | `/v1/voice-mail/{thread_id}/draft`    | Save edits only; the graph stays paused (come back and approve later) |
+| `POST` | `/v1/voice-mail/{thread_id}/approval` | Approve & send (current field values) or reject → resumes the graph |
 | `GET`  | `/v1/voice-mail/{thread_id}/history`  | Execution history, final email, updated contacts                    |
 
 _Review/approval endpoint names are tentative._
 
 <div align="center">
   <img src="docs/images/review-mockup.png" alt="Review page mockup: callback warning, editable draft, approve/reject buttons, self-correction history, Slack message" width="900" />
-  <p><em>Review page mockup (static HTML with fake data, <a href="docs/mockups/review.html">source</a>). Opened from the Slack link.</em></p>
+  <p><em>Review page mockup (static HTML with fake data, <a href="docs/mockups/review.html">source</a>). Opened from the Slack link. Buttons: Reject · Revert · Save edits · Approve &amp; send.</em></p>
+  <img src="docs/images/review-confirm-mockup.png" alt="Confirmation dialog before sending: recipient, email, subject, guessed-email warning" width="900" />
+  <p><em>Approve &amp; send asks once more before sending.</em></p>
 </div>
 
 _Demo GIF and screenshots will be added here._
@@ -228,6 +231,8 @@ _Demo GIF and screenshots will be added here._
 | **Self-correction is the core** | The critic ⇄ refine loop is what turns a rough voice memo into a sendable email, so it gets the most attention. |
 | **HITL via a Slack link, not Slack buttons** | Buttons inside Slack need Slack App Interactivity and a public URL (e.g. ngrok). A link to our own Jinja2 page needs only an Incoming Webhook, and the click goes straight to FastAPI. |
 | **Reviewer edits the draft directly** | The human is the final authority: the edited subject/body is passed back with `Command(resume=...)` and overwrites the draft in state. |
+| **Four buttons: Reject · Revert · Save edits · Approve & send** | One combined "approve with edits" button felt risky (accidental send while editing). *Save* keeps the graph paused and stores edits in the checkpoint (`aupdate_state`) so the reviewer can come back later. *Revert* resets the fields to the last saved state. |
+| **Approve sends the current field values, plus a confirmation step** | Unsaved edits are never lost, and approving does not depend on *Save* having worked. A final "Send this email?" check shows recipient, email, and subject (with the guessed-email warning) because sending cannot be undone. |
 | **`POST /process` returns while waiting for review** | Differs from the brief ("run the whole pipeline at once") because HITL was added; the approval endpoint runs the rest. |
 | **Slack is sent from the application service, not inside the interrupt node** | On resume, the node that called `interrupt()` runs again from the top, so a side effect inside it would happen twice. |
 | **Callback node: fatal vs. warning** | Only problems that make the rest meaningless (e.g. silent audio) end the run; everything else is recorded and shown, so a review can still happen. |
