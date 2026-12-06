@@ -30,7 +30,7 @@ async def process_audio_node(state: VoiceMailState)-> dict:
     message = HumanMessage(content=[
         {
             "type": "text",
-            "text": "이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
+            "text": f"[발신자]\n{state['sender_name']}\n\n이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
         },
         {
             "type": "audio",
@@ -82,6 +82,9 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
 async def critique_draft_node(state: VoiceMailState) -> dict:
     """초안 채점 -> 점수 + 피드백 + 이력 누적"""
     draft = f"""
+[발신자]
+{state["sender_name"]}
+
 [받아쓰기]
 {state["transcript"]}
 
@@ -110,6 +113,9 @@ async def critique_draft_node(state: VoiceMailState) -> dict:
 async def refine_draft_node(state: VoiceMailState) -> dict:
     """피드백 반영 -> 제목/본문 덮어쓰기 + 반복 횟수 + 1"""
     draft = f"""
+[발신자]
+{state["sender_name"]}
+
 [받아쓰기]
 {state["transcript"]}
 
