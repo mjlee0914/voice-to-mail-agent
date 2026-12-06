@@ -1,13 +1,21 @@
 # router와 engine 사이에서 "무엇을 어떤 순서로 할지" 정함
 
+from shared.core.logger import get_logger
+from voice_mail.domain.service.notification_service import NotificationService
 from voice_mail.domain.service.workflow_service import VoiceMailWorkflowEngine, WorkflowExecutionResult
 from voice_mail.domain.enums import MailStatus
 
+logger = get_logger(__file__)
 
 class VoiceMailApplicationService:
 
-    def __init__(self, workflow_engine: VoiceMailWorkflowEngine):
+    def __init__(
+            self,
+            workflow_engine: VoiceMailWorkflowEngine,
+            notification_service: NotificationService,
+            ):
         self._workflow_engine = workflow_engine
+        self._notification_service = notification_service
 
     async def process(
             self,
@@ -26,8 +34,17 @@ class VoiceMailApplicationService:
             sender_team=sender_team
         )
         if result.status == MailStatus.WAITING_REVIEW:
-            ...
-            # TODO(Slack): 검토 페이지 링크 알림 — NotificationPort 생기면 여기서 호출
+            payload = result.interrupt_payload or {}
+            sent = await self._notification_service.send_review_request(
+                thread_id=thread_id,
+                recipient_email=payload.get("recipient_email"),
+                draft_subject=result.draft_subject,
+                warning_count=len(result.warnings),
+            )
+            # 알림이 실패해도 메일 처리 결과는 그대로 돌려줌 (사용자는 링크를 직접 열 수 있음)
+            if not sent:
+                logger.warning("[service] 검토 링크 알림 실패 (thread=%s)", thread_id)
+            
         return result
 
     async def get_history(self, thread_id: str) -> list[dict]:
