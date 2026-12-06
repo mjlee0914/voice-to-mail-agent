@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>음성 메모 녹음 · voice-to-mail-agent</title>
+  <!--
+    녹음 페이지: 브라우저에서 바로 녹음(또는 파일 선택) → 업로드 → 메일 초안 생성 → 검토 페이지 링크
+
+    [GET 라우트가 넘겨줄 context 변수]
+      sender_label   str   보내는 사람 표시용 (예: "마케팅팀 홍길동 대리") — 서버가 get_current_user()로 채움
+
+    [업로드 API] POST /v1/voice-mail/record   (multipart/form-data)
+      thread_id   폼 필드 (str)    JS가 만듦: rec-YYYYMMDD-HHMMSS-xxxx
+      audio       파일 필드        녹음: memo.webm (audio/webm) · 파일 선택: 원래 파일 이름 그대로
+                                   → 서버는 파일 이름의 확장자를 유지해서 저장해야 함 (_audio_mime_type이 확장자로 형식을 정함)
+      응답: APIResponse[MailWorkflowResponse]  (/process와 같은 모양)
+        data.status == "WAITING_REVIEW" → 검토 페이지 링크 표시
+        data.status == "FAILED"         → data.fatal_error 표시
+
+    마이크: localhost는 HTTPS 없이도 허용됨. macOS는 시스템 설정 > 개인정보 보호 > 마이크에서 브라우저 허용 필요
+  -->
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2328;
+      --muted: #656d76;
+      --line: #d8dee4;
+      --primary: #2f5bea;
+      --primary-soft: #eaf0ff;
+      --ok: #1a7f37;
+      --ok-soft: #e6f4ea;
+      --warn: #9a6700;
+      --warn-soft: #fff4d6;
+      --danger: #cf222e;
+      --danger-soft: #ffebe9;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    header .sender { margin-left: auto; font-size: 13px; color: var(--muted); }
+    .pill {
+      font-size: 12px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .pill.primary { color: var(--primary); background: var(--primary-soft); }
+
+    main { max-width: 640px; margin: 32px auto; padding: 0 24px; display: grid; gap: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .card h2 { font-size: 16px; margin: 0 0 6px; }
+    .hint { font-size: 13px; color: var(--muted); margin: 0 0 18px; }
+    .example {
+      font-size: 13px;
+      background: var(--bg);
+      border-radius: 6px;
+      padding: 10px 12px;
+      color: #3b4148;
+      margin: 0 0 20px;
+    }
+
+    /* 녹음 버튼 영역 */
+    .recorder { display: grid; justify-items: center; gap: 14px; padding: 8px 0 4px; }
+    .mic {
+      width: 96px; height: 96px;
+      border-radius: 50%;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-size: 38px;
+      cursor: pointer;
+      display: grid; place-items: center;
+      box-shadow: 0 4px 14px rgba(47, 91, 234, 0.35);
+      transition: transform 0.1s;
+    }
+    .mic:active { transform: scale(0.96); }
+    .mic.recording { background: var(--danger); box-shadow: 0 0 0 0 rgba(207, 34, 46, 0.5); animation: pulse 1.4s infinite; }
+    .mic:disabled { opacity: 0.5; cursor: not-allowed; animation: none; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(207, 34, 46, 0.45); }
+      70% { box-shadow: 0 0 0 18px rgba(207, 34, 46, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(207, 34, 46, 0); }
+    }
+    .timer { font-family: ui-monospace, Menlo, monospace; font-size: 22px; color: var(--muted); }
+    .timer.on { color: var(--danger); }
+    .status-line { font-size: 13px; color: var(--muted); min-height: 20px; text-align: center; }
+
+    audio { width: 100%; margin-top: 6px; }
+    .preview[hidden] { display: none; }
+    .preview { display: grid; gap: 10px; margin-top: 8px; }
+    .file-name { font-size: 13px; color: var(--muted); }
+
+    .actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .btns { display: flex; gap: 10px; }
+    button.btn {
+      font-size: 14px;
+      padding: 9px 18px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: #fff;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+    .file-pick { font-size: 13px; color: var(--primary); cursor: pointer; text-decoration: underline; background: none; border: none; padding: 0; font-family: inherit; }
+    input[type="file"] { display: none; }
+
+    /* 결과 */
+    .alert { border-radius: var(--radius); padding: 14px 16px; font-size: 14px; display: grid; gap: 8px; }
+    .alert[hidden] { display: none; }
+    .alert.info { background: var(--primary-soft); border: 1px solid #b6c8f7; color: #1d3b9a; }
+    .alert.ok { background: var(--ok-soft); border: 1px solid #a7d7b4; color: #0f5323; }
+    .alert.danger { background: var(--danger-soft); border: 1px solid #f1b8b4; color: #82071e; }
+    .alert.warn { background: var(--warn-soft); border: 1px solid #f0d58a; color: #5c4400; }
+    .alert strong { font-size: 14px; }
+    .alert ul { margin: 0; padding-left: 18px; }
+    .alert a.button {
+      justify-self: start;
+      display: inline-block;
+      font-size: 14px;
+      padding: 9px 18px;
+      border-radius: 6px;
+      text-decoration: none;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+    }
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid #b6c8f7;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      display: inline-block;
+      vertical-align: -3px;
+      margin-right: 6px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .sub { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎙️ voice-to-mail-agent</h1>
+    <span class="pill primary">음성 메모 → 메일 초안</span>
+    {% if sender_label %}<span class="sender">보내는 사람: {{ sender_label }}</span>{% endif %}
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>음성 메모 녹음</h2>
+      <p class="hint">누구에게, 무엇을, 언제까지 부탁할지 말해 주세요. AI가 비즈니스 메일 초안을 만들고, 발송 전에 검토 링크를 드려요.</p>
+      <p class="example">🗣️ 예: "이대리한테 3분기 매출 보고서 금요일 여섯 시까지 올려달라고 해줘."</p>
+
+      <div class="recorder">
+        <button type="button" id="mic" class="mic" aria-label="녹음 시작">🎙️</button>
+        <div id="timer" class="timer">00:00</div>
+        <div id="rec-status" class="status-line" aria-live="polite">버튼을 눌러 녹음을 시작하세요</div>
+      </div>
+
+      <div id="preview" class="preview" hidden>
+        <audio id="player" controls></audio>
+        <div id="file-name" class="file-name"></div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="file-pick" id="pick">또는 오디오 파일 선택 (.wav · .webm · .mp3)</button>
+        <input type="file" id="file" accept=".wav,.webm,.mp3,audio/wav,audio/webm,audio/mpeg" />
+        <div class="btns">
+          <button type="button" id="btn-reset" class="btn" disabled>다시 녹음</button>
+          <button type="button" id="btn-send" class="btn primary" disabled>메일 초안 만들기</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 결과 (JS가 채움) -->
+    <div id="result" class="alert" role="status" aria-live="polite" hidden></div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const MAX_SECONDS = 120;              // 너무 긴 녹음 방지 (2분이면 자동 정지)
+
+    let recorder = null;                  // MediaRecorder
+    let stream = null;                    // 마이크 스트림 (정지할 때 꺼야 브라우저 마이크 표시가 사라짐)
+    let chunks = [];
+    let audioBlob = null;                 // 보낼 오디오
+    let audioName = null;                 // 보낼 파일 이름 (확장자가 중요: 서버가 확장자로 형식을 정함)
+    let timerId = null;
+    let startedAt = 0;
+
+    // ── 화면 상태 ──
+    function setStatus(text) { $("rec-status").textContent = text; }
+    function fmt(sec) { return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`; }
+
+    function showResult(kind, html) {
+      const box = $("result");
+      box.className = `alert ${kind}`;
+      box.innerHTML = html;
+      box.hidden = false;
+    }
+    function hideResult() { $("result").hidden = true; }
+
+    // 서버에서 온 글자를 HTML에 넣을 때 쓰는 이스케이프 (fatal_error 등)
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function setAudio(blob, name, label) {
+      audioBlob = blob;
+      audioName = name;
+      $("player").src = URL.createObjectURL(blob);
+      $("file-name").textContent = label;
+      $("preview").hidden = false;
+      $("btn-send").disabled = false;
+      $("btn-reset").disabled = false;
+    }
+
+    function resetAudio() {
+      audioBlob = null;
+      audioName = null;
+      $("player").removeAttribute("src");
+      $("preview").hidden = true;
+      $("btn-send").disabled = true;
+      $("btn-reset").disabled = true;
+      $("timer").textContent = "00:00";
+      $("file").value = "";
+      setStatus("버튼을 눌러 녹음을 시작하세요");
+      hideResult();
+    }
+
+    // ── 녹음 ──
+    function pickMimeType() {
+      // Chrome/Edge/Firefox: webm(opus). 지원 안 하면 브라우저 기본값
+      for (const t of ["audio/webm;codecs=opus", "audio/webm"]) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+      }
+      return "";
+    }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices || !window.MediaRecorder) {
+        showResult("danger", "<strong>이 브라우저는 녹음을 지원하지 않아요.</strong><div>Chrome에서 열거나, 아래 \"오디오 파일 선택\"을 써 주세요.</div>");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        showResult("danger", "<strong>마이크를 쓸 수 없어요.</strong><div>브라우저 주소창의 마이크 권한과, macOS 시스템 설정 &gt; 개인정보 보호 &gt; 마이크를 확인해 주세요.</div>");
+        return;
+      }
+      hideResult();
+      const mimeType = pickMimeType();
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const type = (recorder.mimeType || "audio/webm").split(";")[0];
+        const blob = new Blob(chunks, { type });
+        const seconds = Math.round((Date.now() - startedAt) / 1000);
+        if (blob.size === 0) { setStatus("녹음된 소리가 없어요. 다시 시도해 주세요."); return; }
+        setAudio(blob, "memo.webm", `녹음 ${fmt(seconds)} · ${(blob.size / 1024).toFixed(0)} KB`);
+        setStatus("들어 보고 괜찮으면 \"메일 초안 만들기\"를 누르세요");
+      };
+      recorder.start();
+      startedAt = Date.now();
+      $("mic").classList.add("recording");
+      $("mic").textContent = "⏹";
+      $("mic").setAttribute("aria-label", "녹음 정지");
+      $("timer").classList.add("on");
+      $("btn-send").disabled = true;
+      $("btn-reset").disabled = true;
+      setStatus("녹음 중… 다 말했으면 버튼을 다시 누르세요");
+      timerId = setInterval(() => {
+        const sec = Math.floor((Date.now() - startedAt) / 1000);
+        $("timer").textContent = fmt(sec);
+        if (sec >= MAX_SECONDS) stopRecording();
+      }, 250);
+    }
+
+    function stopRecording() {
+      clearInterval(timerId);
+      $("mic").classList.remove("recording");
+      $("mic").textContent = "🎙️";
+      $("mic").setAttribute("aria-label", "녹음 시작");
+      $("timer").classList.remove("on");
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+    }
+
+    $("mic").addEventListener("click", () => {
+      if (recorder && recorder.state === "recording") stopRecording();
+      else startRecording();
+    });
+
+    // ── 파일 선택 (녹음 대신) ──
+    $("pick").addEventListener("click", () => $("file").click());
+    $("file").addEventListener("change", () => {
+      const f = $("file").files[0];
+      if (!f) return;
+      hideResult();
+      setAudio(f, f.name, `파일: ${f.name} · ${(f.size / 1024).toFixed(0)} KB`);
+      setStatus("들어 보고 괜찮으면 \"메일 초안 만들기\"를 누르세요");
+    });
+
+    $("btn-reset").addEventListener("click", resetAudio);
+
+    // ── 업로드 → 그래프 실행 ──
+    function newThreadId() {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+      return `rec-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    $("btn-send").addEventListener("click", async () => {
+      if (!audioBlob) return;
+      const threadId = newThreadId();
+      const form = new FormData();
+      form.append("thread_id", threadId);
+      form.append("audio", audioBlob, audioName);
+
+      $("btn-send").disabled = true;
+      $("btn-reset").disabled = true;
+      $("mic").disabled = true;
+      const t0 = Date.now();
+      const tick = () => showResult("info",
+        `<div><span class="spinner"></span><strong>메일 초안을 만들고 있어요… ${fmt(Math.floor((Date.now() - t0) / 1000))}</strong></div>
+         <div class="sub">받아쓰기 → 초안 → AI 채점 → 필요하면 보완까지 1~2분 걸려요. 이 창을 닫지 마세요.</div>`);
+      tick();
+      const waitId = setInterval(tick, 1000);
+
+      try {
+        const res = await fetch("/v1/voice-mail/record", { method: "POST", body: form });
+        let json = null;
+        try { json = await res.json(); } catch (_) { /* JSON이 아닌 응답 */ }
+        clearInterval(waitId);
+        if (!res.ok || !json || json.success === false) {
+          throw new Error((json && json.message) || `요청 실패 (HTTP ${res.status})`);
+        }
+        const d = json.data || {};
+        if (d.status === "WAITING_REVIEW") {
+          const reviewUrl = `/v1/voice-mail/${encodeURIComponent(d.thread_id || threadId)}/review`;
+          const warns = (d.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("");
+          showResult("ok",
+            `<strong>✅ 초안이 준비됐어요${d.quality_score != null ? ` (AI 품질 점수 ${esc(d.quality_score)}점)` : ""}</strong>
+             <div>제목: ${esc(d.draft_subject || "—")}</div>
+             ${warns ? `<div>⚠️ 확인이 필요한 부분이 있어요</div><ul>${warns}</ul>` : ""}
+             <a class="button" href="${reviewUrl}">검토 페이지 열기 →</a>
+             <div class="sub">Slack으로도 같은 링크를 보냈어요. 발송은 검토 페이지에서 승인해야 진행돼요.</div>`);
+        } else {
+          showResult("danger",
+            `<strong>메일 초안을 만들지 못했어요</strong>
+             <div>${esc(d.fatal_error || d.send_status || "알 수 없는 이유로 중단됐어요.")}</div>`);
+        }
+      } catch (e) {
+        clearInterval(waitId);
+        showResult("danger", `<strong>업로드하지 못했어요</strong><div>${esc(e.message)}</div>`);
+      } finally {
+        $("btn-send").disabled = !audioBlob;
+        $("btn-reset").disabled = !audioBlob;
+        $("mic").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
