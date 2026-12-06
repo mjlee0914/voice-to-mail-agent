@@ -181,17 +181,17 @@ _(planned)_
 | ------ | ------------------------------------- | ------------------------------------------------------------------- |
 | `POST` | `/v1/voice-mail/process`              | Run the graph for a voice file path + `thread_id`; stops at review and sends the Slack link |
 | `GET`  | `/v1/voice-mail/{thread_id}/review`   | Review page (Jinja2): the current draft in editable fields          |
-| `POST` | `/v1/voice-mail/{thread_id}/draft`    | Save edits only; the graph stays paused (come back and approve later) |
+| `POST` | `/v1/voice-mail/{thread_id}/edits`    | Save edits only; the graph stays paused (come back and approve later) |
 | `POST` | `/v1/voice-mail/{thread_id}/approval` | Approve & send (current field values) or reject → resumes the graph |
 | `GET`  | `/v1/voice-mail/{thread_id}/history`  | Execution history, final email, updated contacts                    |
 
 _Review/approval endpoint names are tentative._
 
 <div align="center">
-  <img src="docs/images/review-mockup.png" alt="Review page mockup: callback warning, editable draft, approve/reject buttons, self-correction history, Slack message" width="900" />
-  <p><em>Review page mockup (static HTML with fake data, <a href="docs/mockups/review.html">source</a>). Opened from the Slack link. Buttons: Reject · Revert · Save edits · Approve &amp; send.</em></p>
-  <img src="docs/images/review-confirm-mockup.png" alt="Confirmation dialog before sending: recipient, email, subject, guessed-email warning" width="900" />
-  <p><em>Approve &amp; send asks once more before sending.</em></p>
+  <img src="docs/images/review-page.png" alt="Review page: callback warning, editable recipient email, subject and body, Reject / Revert / Save edits / Approve &amp; send buttons, voice analysis and self-correction history" width="900" />
+  <p><em>Review page (<a href="src/voice_mail/presentation/templates/review.html">Jinja2 template</a>, rendered with sample data). Opened from the Slack link. Buttons: Reject · Revert · Save edits · Approve &amp; send.</em></p>
+  <img src="docs/images/review-confirm.png" alt="Confirmation dialog before sending: recipient, email, subject, guessed-email warning" width="900" />
+  <p><em>Approve &amp; send asks once more before sending, and warns if the guessed email was left unchanged.</em></p>
 </div>
 
 _Demo GIF and screenshots will be added here._

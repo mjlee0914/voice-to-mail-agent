@@ -181,17 +181,17 @@ _(예정)_
 | ------ | ------------------------------------- | ----------------------------------------------------------- |
 | `POST` | `/v1/voice-mail/process`              | 음성 파일 경로 + `thread_id`로 실행 → 검토 대기에서 멈추고 Slack 링크 전송 |
 | `GET`  | `/v1/voice-mail/{thread_id}/review`   | 검토 페이지 (Jinja2): 현재 초안을 수정 가능한 입력칸으로 표시 |
-| `POST` | `/v1/voice-mail/{thread_id}/draft`    | 수정 내용만 저장. 그래프는 멈춘 채 유지 (나중에 다시 와서 승인) |
+| `POST` | `/v1/voice-mail/{thread_id}/edits`    | 수정 내용만 저장. 그래프는 멈춘 채 유지 (나중에 다시 와서 승인) |
 | `POST` | `/v1/voice-mail/{thread_id}/approval` | 승인하고 발송(현재 입력값 사용) 또는 반려 → 그래프 재개      |
 | `GET`  | `/v1/voice-mail/{thread_id}/history`  | 실행 이력 · 최종 메일 · 갱신된 주소록                       |
 
 _검토 · 승인 엔드포인트 이름은 임시예요._
 
 <div align="center">
-  <img src="docs/images/review-mockup.png" alt="검토 페이지 목업: 콜백 경고, 수정 가능한 초안, 승인/반려 버튼, 자가수정 이력, Slack 메시지" width="900" />
-  <p><em>검토 페이지 목업 (가짜 데이터로 만든 정적 HTML, <a href="docs/mockups/review.html">소스</a>). Slack 링크를 열면 나오는 화면이에요. 버튼: 반려 · 되돌리기 · 수정 저장 · 승인하고 발송.</em></p>
-  <img src="docs/images/review-confirm-mockup.png" alt="발송 전 확인 창: 받는 사람, 이메일, 제목, 추정 이메일 경고" width="900" />
-  <p><em>승인하고 발송을 누르면 발송 전에 한 번 더 물어봐요.</em></p>
+  <img src="docs/images/review-page.png" alt="검토 페이지: 콜백 경고, 수정 가능한 받는 사람 이메일 · 제목 · 본문, 반려 · 되돌리기 · 수정 저장 · 승인하고 발송 버튼, 음성 분석 결과와 자가수정 이력" width="900" />
+  <p><em>검토 페이지 (<a href="src/voice_mail/presentation/templates/review.html">Jinja2 템플릿</a>, 예시 데이터로 렌더링). Slack 링크를 열면 나오는 화면이에요. 버튼: 반려 · 되돌리기 · 수정 저장 · 승인하고 발송.</em></p>
+  <img src="docs/images/review-confirm.png" alt="발송 전 확인 창: 받는 사람, 이메일, 제목, 추정 이메일 경고" width="900" />
+  <p><em>승인하고 발송을 누르면 발송 전에 한 번 더 물어보고, 추정 이메일을 그대로 두면 경고해요.</em></p>
 </div>
 
 _데모 GIF와 스크린샷은 여기에 추가할 예정이에요._
