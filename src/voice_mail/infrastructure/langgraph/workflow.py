@@ -1,7 +1,7 @@
 # 조건부 분기와 루프 제어 (Step 3)
 from langgraph.graph import END, START, StateGraph
 from voice_mail.domain.state import VoiceMailState
-from voice_mail.infrastructure.langgraph.nodes import critique_draft_node, make_sync_contacts_node, process_audio_node, refine_draft_node, send_email_node, human_review_node
+from voice_mail.infrastructure.langgraph.nodes import critique_draft_node, make_sync_contacts_node, notify_node, process_audio_node, refine_draft_node, send_email_node, human_review_node
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
 
 
@@ -17,6 +17,12 @@ def route_after_review(state: VoiceMailState) -> str:
         return "send_email"
     return END
 
+def route_on_fatal(next_node: str):
+    """fatal_error가 있으면 notify, 없으면 next_node로 가는 router를 만들어 돌려준다"""
+    def router(state: VoiceMailState) -> str:
+        return "notify" if state.get("fatal_error") else next_node
+    return router
+
 def build_workflow_graph(contacts_repo: ContactsRepository) -> StateGraph:
     workflow = StateGraph(VoiceMailState)
 
@@ -27,10 +33,15 @@ def build_workflow_graph(contacts_repo: ContactsRepository) -> StateGraph:
     workflow.add_node("refine_draft", refine_draft_node)
     workflow.add_node("send_email", send_email_node)
     workflow.add_node("human_review", human_review_node)
+    workflow.add_node("notify", notify_node)
 
     # 일직선 구간
     workflow.add_edge(START, "process_audio")
-    workflow.add_edge("process_audio", "sync_contacts")
+    workflow.add_conditional_edges(
+    "process_audio",
+    route_on_fatal("sync_contacts"),
+    {"sync_contacts": "sync_contacts", "notify": "notify"},
+)
     workflow.add_edge("sync_contacts", "critique_draft")
 
     # 갈림길 (신호등)
@@ -48,6 +59,7 @@ def build_workflow_graph(contacts_repo: ContactsRepository) -> StateGraph:
     # 루프: 고친 뒤에는 다시 채점
     workflow.add_edge("refine_draft", "critique_draft")
     workflow.add_edge("send_email", END)
+    workflow.add_edge("notify", END)
 
     return workflow
 

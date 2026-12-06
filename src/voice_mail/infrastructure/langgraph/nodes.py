@@ -1,6 +1,7 @@
 """노드 함수 모음"""
 import base64
 from langgraph.types import interrupt
+from langchain_core.exceptions import ModelError, ModelRateLimitError, ModelAPIError
 from langchain_core.messages import HumanMessage, SystemMessage
 from shared.core.logger import get_logger
 from shared.infra.llm import get_llm
@@ -39,10 +40,9 @@ def _format_sender(state: VoiceMailState) -> str:
 
 
 async def process_audio_node(state: VoiceMailState)-> dict:
-    """음성파일 -> 받아쓰기 + 수신자/기한 추출 + 메일 초안"""
-    audio_b64 = _encode_audio(state["audio_path"])
-
-    message = HumanMessage(content=[
+    try:
+        audio_b64 = _encode_audio(state["audio_path"])
+        message = HumanMessage(content=[
         {
             "type": "text",
             "text": f"{_format_sender(state)}\n\n이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
@@ -53,13 +53,31 @@ async def process_audio_node(state: VoiceMailState)-> dict:
             "mime_type": "audio/wav"
         }
     ])
+        structured_llm = get_llm().with_structured_output(AudioExtraction)
+        result = await structured_llm.ainvoke([
+            SystemMessage(content=PROCESS_AUDIO_PROMPT),
+            message,
+            ])
+    except FileNotFoundError:
+        return {"fatal_error": f"오디오 파일을 찾을 수 없어요: {state['audio_path']}"}
+    # 429
+    except ModelRateLimitError:
+        return {"fatal_error": "사용량을 초과하였습니다. 잠시 후 다시 시도해 주세요."}
+    # 5xx
+    except ModelAPIError:
+        return {"fatal_error": "AI 서버 응답이 지연되었거나 오류 해결 중입니다. 잠시 후 다시 시도해 주세요."}             
+    # 부모 (LLM 오류 전체)
+    except ModelError as e:
+        return {"fatal_error": f"음성 분석 중 오류가 있어 원인 해결 중입니다.: {e}"}
 
-    structured_llm = get_llm().with_structured_output(AudioExtraction)
-    
-    result = await structured_llm.ainvoke([
-        SystemMessage(content=PROCESS_AUDIO_PROMPT),
-        message,
-    ])
+    if not result.transcript.strip():
+        return {"fatal_error": "음성에서 내용을 알아들을 수 없어요. 마이크나 파일을 확인해 주세요."}
+    if result.recipient_name is None:
+        return {"fatal_error": "받는 사람 이름이 음성에 없어요. 누구에게 보낼지 말해 주세요."}
+
+    warnings = []
+    if result.deadline is None:
+        warnings.append("마감 기한을 말하지 않아서 기한 없이 작성했어요.")
 
     return {
         "transcript": result.transcript,
@@ -67,7 +85,8 @@ async def process_audio_node(state: VoiceMailState)-> dict:
         "spoken_email": result.spoken_email,
         "draft_subject": result.draft_subject,
         "draft_body": result.draft_body,
-        "deadline": result.deadline
+        "deadline": result.deadline,
+        "warnings": warnings,
     }
 
 def make_sync_contacts_node(contacts_repo: ContactsRepository):
@@ -78,6 +97,8 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
         name = state["recipient_name"]
         email = await contacts_repo.find_email(name)
 
+        warnings = []
+
         if email:
             status = "matched"
         elif state["spoken_email"]:
@@ -85,11 +106,13 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
             await contacts_repo.register(name, email)
         else:
             email, status = "unknown@company.example", "guessed"
+            warnings.append(f"주소록에 없어 이메일을 추정했어요: {email} — 보내기 전에 꼭 확인하세요")
         
         return {
             "recipient_email": email,
             "contact_status": status,
-            "contacts": await contacts_repo.list_all()
+            "contacts": await contacts_repo.list_all(),
+            "warnings": warnings
         }
     
     return sync_contacts_node
@@ -187,7 +210,11 @@ async def human_review_node(state: VoiceMailState) -> dict:
 
 # callback - fatal_error / warnings
 async def notify_node(state: VoiceMailState) -> dict:
-    ...
+    """콜백 노드: 진행 불가 문제를 사용자에게 알린다 (예외로 터뜨리지 않음)"""
+    logger.error("[notify] 처리 중단: %s", state["fatal_error"])
+    for w in state.get("warnings", []):
+        logger.warning("[notify] 경고: %s", w)
+    return {"send_status": f"발송 실패: {state['fatal_error']}"}
 
 if __name__ == "__main__":
     import asyncio
