@@ -1,11 +1,14 @@
 """노드 함수 모음"""
 import base64
 from langchain_core.messages import HumanMessage, SystemMessage
+from shared.core.logger import get_logger
 from shared.infra.llm import get_llm
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
 from voice_mail.domain.state import VoiceMailState
 from voice_mail.infrastructure.langgraph.schemas import AudioExtraction, CritiqueResult, RefinedDraft
 from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT
+
+logger = get_logger(__file__)
 
 def _encode_audio(audio_path: str) -> str:
     """파일경로를 받아서 base64 문자열을 돌려준다. (내부 헬퍼)"""
@@ -141,7 +144,12 @@ async def refine_draft_node(state: VoiceMailState) -> dict:
     }
     
 async def send_email_node(state: VoiceMailState) -> dict:
-    ...
+    """최종 메일을 콘솔에 기록(v1은 실제 발송 없음) -> 발송 상태 기록"""
+    logger.info("[send_email] To: %s", state["recipient_email"])
+    logger.info("[send_email] Subject: %s", state["draft_subject"])
+    logger.info("[send_email] Body:\n%s", state["draft_body"])
+
+    return {"send_status": f"발송 완료: {state['recipient_email']}"}
 
 # HITL
 async def human_review_node(state: VoiceMailState) -> dict:
