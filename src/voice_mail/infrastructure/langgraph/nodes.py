@@ -199,10 +199,12 @@ async def human_review_node(state: VoiceMailState) -> dict:
     if decision["action"] == "approve":
         new_subject = decision["draft_subject"]
         new_body = decision["draft_body"]
+        new_email = decision["recipient_email"]
         return {
             "review_decision": "approve",
             "draft_subject": new_subject,
             "draft_body": new_body,
+            "recipient_email": new_email,
             "is_edited_by_human": (new_subject != state["draft_subject"]) or (new_body != state["draft_body"]),
         }
 
