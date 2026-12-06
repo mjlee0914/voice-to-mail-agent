@@ -7,11 +7,15 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from shared.core.logger import get_logger
 from shared.infra.llm import get_llm
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
+from voice_mail.domain.service.mail_sender import MailSender
 from voice_mail.domain.state import VoiceMailState
 from voice_mail.infrastructure.langgraph.schemas import AudioExtraction, CritiqueResult, RefinedDraft
 from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT
 
 logger = get_logger(__file__)
+
+# 주소록에 없을 때 넣는 가짜 주소 (sync_contacts가 넣고, send_email이 막음 → 한 곳에서 관리)
+GUESSED_EMAIL = "unknown@company.example"
 
 # 확장자 → Gemini에 알려 줄 오디오 형식
 AUDIO_MIME_TYPES = {
@@ -127,7 +131,7 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
             email, status = state["spoken_email"], "registered"
             await contacts_repo.register(name, email)
         else:
-            email, status = "unknown@company.example", "guessed"
+            email, status = GUESSED_EMAIL, "guessed"
             warnings.append(f"주소록에 없어 이메일을 추정했어요: {email} — 보내기 전에 꼭 확인하세요")
         
         return {
@@ -198,13 +202,27 @@ async def refine_draft_node(state: VoiceMailState) -> dict:
         "iteration_count": state.get("iteration_count", 0) + 1,
     }
     
-async def send_email_node(state: VoiceMailState) -> dict:
-    """최종 메일을 콘솔에 기록(v1은 실제 발송 없음) -> 발송 상태 기록"""
-    logger.info("[send_email] To: %s", state["recipient_email"])
-    logger.info("[send_email] Subject: %s", state["draft_subject"])
-    logger.info("[send_email] Body:\n%s", state["draft_body"])
+def make_send_email_node(mail_sender: MailSender):
+    """mail_sender를 기억하는 send_email 노드를 만들어 돌려준다 (make_sync_contacts_node와 같은 closure 공장)"""
 
-    return {"send_status": f"발송 완료: {state['recipient_email']}"}
+    async def send_email_node(state: VoiceMailState) -> dict:
+        to = state["recipient_email"]
+
+        # 안전장치: 사람이 검토 페이지에서 주소를 안 고쳤으면 보내지 않음
+        if to == GUESSED_EMAIL:
+            logger.warning("[send_email] 추정 이메일이라 발송하지 않았어요 (thread 검토 필요)")
+            return {"send_status": "발송 안 함: 받는 사람 이메일이 추정값이에요"}
+
+        ok = await mail_sender.send(
+            to=to,
+            subject=state["draft_subject"],
+            body=state["draft_body"],
+        )
+        if ok:
+            return {"send_status": f"발송 완료: {to}"}
+        return {"send_status": f"발송 실패: {to}"}
+
+    return send_email_node
 
 # HITL
 async def human_review_node(state: VoiceMailState) -> dict:

@@ -3,6 +3,7 @@ from shared.core.exceptions import BadRequestException, NotFoundException
 from shared.infra.database import DatabaseManager
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
 from voice_mail.domain.enums import MailStatus
+from voice_mail.domain.service.mail_sender import MailSender
 from voice_mail.domain.service.workflow_service import VoiceMailWorkflowEngine, WorkflowExecutionResult
 from voice_mail.infrastructure.langgraph.workflow import build_workflow_graph
 from shared.core.logger import get_logger
@@ -24,9 +25,9 @@ def _status_of(snapshot) -> MailStatus:
 
 # Port(VoiceMailWorkflowEngine)를 명시적으로 상속 → "이 클래스는 엔진 Port의 구현체"
 class VoiceMailEngine(VoiceMailWorkflowEngine):
-    def __init__(self, db_manager: DatabaseManager, contacts_repo: ContactsRepository):
+    def __init__(self, db_manager: DatabaseManager, contacts_repo: ContactsRepository, mail_sender: MailSender):
         self._db_manager = db_manager
-        self._base_graph = build_workflow_graph(contacts_repo)
+        self._base_graph = build_workflow_graph(contacts_repo, mail_sender)
 
     async def run(
         self,

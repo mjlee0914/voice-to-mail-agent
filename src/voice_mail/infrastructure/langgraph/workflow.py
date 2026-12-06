@@ -1,8 +1,9 @@
 # 조건부 분기와 루프 제어 (Step 3)
 from langgraph.graph import END, START, StateGraph
 from voice_mail.domain.state import VoiceMailState
-from voice_mail.infrastructure.langgraph.nodes import critique_draft_node, make_sync_contacts_node, notify_node, process_audio_node, refine_draft_node, send_email_node, human_review_node
+from voice_mail.infrastructure.langgraph.nodes import critique_draft_node, make_sync_contacts_node, notify_node, process_audio_node, refine_draft_node, make_send_email_node, human_review_node
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
+from voice_mail.domain.service.mail_sender import MailSender
 
 
 def route_after_critique(state: VoiceMailState) -> str:
@@ -23,7 +24,7 @@ def route_on_fatal(next_node: str):
         return "notify" if state.get("fatal_error") else next_node
     return router
 
-def build_workflow_graph(contacts_repo: ContactsRepository) -> StateGraph:
+def build_workflow_graph(contacts_repo: ContactsRepository, mail_sender: MailSender) -> StateGraph:
     workflow = StateGraph(VoiceMailState)
 
     # 노드 등록: ("그래프 안 이름", 함수)
@@ -31,7 +32,7 @@ def build_workflow_graph(contacts_repo: ContactsRepository) -> StateGraph:
     workflow.add_node("sync_contacts", make_sync_contacts_node(contacts_repo))     # ← closure 공장 호출!
     workflow.add_node("critique_draft", critique_draft_node)
     workflow.add_node("refine_draft", refine_draft_node)
-    workflow.add_node("send_email", send_email_node)
+    workflow.add_node("send_email", make_send_email_node(mail_sender))
     workflow.add_node("human_review", human_review_node)
     workflow.add_node("notify", notify_node)
 
@@ -73,12 +74,14 @@ if __name__ == "__main__":
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.types import Command
     from voice_mail.infrastructure.repositories.memory_contacts import InMemoryContactsRepository
+    from voice_mail.infrastructure.mail.console_sender import ConsoleMailSender
 
     action = sys.argv[1] if len(sys.argv) > 1 else "approve"
 
     async def main():
         repo = InMemoryContactsRepository({"이서현": "seohyun.lee@example.com"})
-        graph = build_workflow_graph(repo).compile(checkpointer=InMemorySaver())
+        graph = build_workflow_graph(repo, ConsoleMailSender()).compile(
+            checkpointer=InMemorySaver())
         config = {"configurable": {"thread_id": f"test-{action}"}}
         initial = {
             "audio_path": "../data/samples/ko_female_messy.wav",

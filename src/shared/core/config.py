@@ -30,4 +30,9 @@ class Settings:
     SENDER_TEAM: str | None = os.getenv("SENDER_TEAM", "") or None
     SENDER_TITLE: str | None = os.getenv("SENDER_TITLE", "") or None
 
+    # 메일 발송: console(출력만, 기본값) | gmail(실제 발송)
+    MAIL_BACKEND: str = os.getenv("MAIL_BACKEND", "console")
+    GMAIL_ADDRESS: str = os.getenv("GMAIL_ADDRESS", "")
+    GMAIL_APP_PASSWORD: str = os.getenv("GMAIL_APP_PASSWORD", "")   # 비밀 값: 로그에 절대 찍지 않기
+
 settings = Settings()
