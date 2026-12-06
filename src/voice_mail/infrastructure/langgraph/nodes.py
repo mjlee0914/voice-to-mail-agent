@@ -1,5 +1,6 @@
 """노드 함수 모음"""
 import base64
+from langgraph.types import interrupt
 from langchain_core.messages import HumanMessage, SystemMessage
 from shared.core.logger import get_logger
 from shared.infra.llm import get_llm
@@ -162,7 +163,27 @@ async def send_email_node(state: VoiceMailState) -> dict:
 
 # HITL
 async def human_review_node(state: VoiceMailState) -> dict:
-    ...
+    """발송 전 사람 검토: interrupt로 멈추고, 재개되면 결정을 state에 기록"""
+    decision = interrupt({
+        "recipient_email": state["recipient_email"],
+        "contact_status": state["contact_status"], # "guessed"면 검토 페이지에서 경고
+        "draft_subject": state["draft_subject"],
+        "draft_body": state["draft_body"],
+        "quality_score": state["quality_score"],
+        "critique_history": state["critique_history"], # 자가수정 이력 표시용
+    })
+
+    if decision["action"] == "approve":
+        new_subject = decision["draft_subject"]
+        new_body = decision["draft_body"]
+        return {
+            "review_decision": "approve",
+            "draft_subject": new_subject,
+            "draft_body": new_body,
+            "is_edited_by_human": (new_subject != state["draft_subject"]) or (new_body != state["draft_body"]),
+        }
+
+    return {"review_decision": "reject"}
 
 # callback - fatal_error / warnings
 async def notify_node(state: VoiceMailState) -> dict:
