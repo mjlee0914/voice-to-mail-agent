@@ -1,4 +1,6 @@
 """LLM 출력 양식 (AudioExtraction, CritiqueResult)"""
+# Gemini가 돌려줄 구조 (with_structured_output)
+
 from pydantic import BaseModel, Field
 
 class AudioExtraction(BaseModel):

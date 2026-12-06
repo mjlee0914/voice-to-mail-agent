@@ -26,4 +26,8 @@ class Settings:
     # Slack 검토 링크 앞부분 (끝에 / 없이)
     APP_BASE_URL: str = os.getenv("APP_BASE_URL", "http://localhost:8000")
 
+    SENDER_NAME: str = os.getenv("SENDER_NAME", "")
+    SENDER_TEAM: str | None = os.getenv("SENDER_TEAM", "") or None
+    SENDER_TITLE: str | None = os.getenv("SENDER_TITLE", "") or None
+
 settings = Settings()
