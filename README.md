@@ -23,12 +23,12 @@
   </p>
 </div>
 
-> 🚧 **Work in progress.** This README is a draft. Sections marked _(planned)_ describe the intended design, not finished features.
+> 🚧 **Work in progress.** The v1 flow runs end to end: record in the browser → draft → self-correction → Slack review link → edit & approve → real Gmail delivery. Sections marked _(planned)_ describe the intended design, not finished features.
 
 <!-- SCREENSHOT -->
 <div align="center">
   <img src="docs/images/ui-mockup.png" alt="UI mockup: voice upload, pipeline progress, critic scores, final email, and contacts" width="900" />
-  <p><em>UI mockup (static HTML with fake data). Not connected to the agent yet.</em></p>
+  <p><em>Early UI mockup (static HTML with fake data). The working pages are the <a href="#usage">record and review pages</a>.</em></p>
 </div>
 
 <!-- TABLE OF CONTENTS -->
@@ -64,11 +64,13 @@
 
 Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, and the agent turns it into a polished business email.
 
+- 🎙️ **Record in the browser**: a `/record` page records a memo with the microphone (`MediaRecorder`, webm) or takes a `.wav` / `.webm` / `.mp3` file, then starts the agent.
 - 🎧 **Audio-in**: sends the audio directly to a multimodal chat model (`init_chat_model`) to get the transcript, recipient, subject, and body.
 - 📇 **Contact sync**: matches the recipient against the address book and registers new contacts automatically.
 - 🔁 **Self-correction**: a critic node scores the draft (1–5) for formality, clarity, and deadlines; low-scoring drafts are refined (up to 2 times).
 - 🙋 **Human-in-the-loop**: before sending, the graph pauses (`interrupt`) and a review link is posted to Slack. The reviewer edits the draft on a web page and approves it; the graph resumes from the PostgreSQL checkpoint.
 - 🔔 **Callback node**: problems are reported to the user without crashing the run. Fatal ones end the run with a clear message; others become warnings while the flow continues.
+- 📤 **Real sending**: on approval the email goes out through Gmail SMTP (app password). A console sender is the default, and a guessed recipient address is never sent to.
 - 💾 **Persistence**: graph state is saved to PostgreSQL with `AsyncPostgresSaver` and served through a FastAPI REST API.
 - 🌐 **Bilingual (KO ↔ EN)** _(planned, v2)_: speak in Korean, send in English, with language-specific critic rules.
 
@@ -91,7 +93,7 @@ Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, an
    ▼
 [human_review] ⏸ interrupt   Slack gets a review link → web page: edit the draft & approve
    │  (graph resumes from the PostgreSQL checkpoint)
-   ├─ approve (with edits) ──▶ [5. send_email]   log & record delivery ──▶ [END]
+   ├─ approve (with edits) ──▶ [5. send_email]   Gmail SMTP (or console) · skips a guessed email ──▶ [END]
    └─ reject ────────────────▶ [END]
 
  ⚠️ fatal problem at any step (e.g. silent audio) ──▶ [notify] tells the user ──▶ [END]
@@ -105,20 +107,20 @@ Layered (DDD-style) structure. Dependencies point inward: `presentation → appl
 
 ```
 src/
-├── main.py                  # FastAPI app entry (planned)
+├── main.py                  # FastAPI app entry
 ├── wiring/                  # dependency assembly
 ├── shared/
 │   ├── core/                # config, exceptions, logger
 │   └── infra/               # database (AsyncPostgresSaver), LLM client
 └── voice_mail/
-    ├── presentation/        # FastAPI routers, schemas, Jinja2 templates
+    ├── presentation/        # FastAPI routers, schemas, Jinja2 templates (record, review)
     ├── application/         # use-case services
     ├── domain/              # VoiceMailState, contacts, rules
-    │   └── service/         # interfaces (Protocol)
+    │   └── service/         # ports (Protocol): workflow engine, notifier, mail sender
     └── infrastructure/
         ├── langgraph/       # nodes & workflow graph
         ├── contacts/        # address book repository
-        ├── mail/            # email sender
+        ├── mail/            # mail senders: console, Gmail SMTP
         └── slack/           # review-link notifier (Incoming Webhook)
 ```
 
@@ -129,8 +131,9 @@ src/
 | Agent Orchestration | LangGraph, LangChain Core                      |
 | Model               | `init_chat_model` (Gemini 3.5 Flash, audio-in) |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
-| Frontend            | Jinja2 (draft review & approval page)          |
+| Frontend            | Jinja2 (record page, review & approval page), `MediaRecorder` |
 | Notification        | Slack Incoming Webhook                         |
+| Mail                | Gmail SMTP (`smtplib` + `asyncio.to_thread`, app password) |
 | State Persistence   | PostgreSQL (`AsyncPostgresSaver`)              |
 | Observability       | Langfuse (LLM tracing, optional)               |
 
@@ -139,7 +142,7 @@ src/
 <!-- GETTING STARTED -->
 ## Getting Started
 
-> ⚠️ Setup steps below are _(planned)_ and will be updated once the project is runnable.
+> ⚠️ The address book uses a PostgreSQL `contacts` table. Its setup script is not in the repo yet _(planned)_.
 
 ### Prerequisites
 
@@ -148,6 +151,7 @@ src/
 - PostgreSQL
 - Gemini API key from [Google AI Studio](https://aistudio.google.com/) (free daily quota)
 - Slack Incoming Webhook URL (for review links)
+- _(optional, for real sending)_ a Gmail account with 2-Step Verification and an [app password](https://myaccount.google.com/apppasswords)
 - _(optional)_ [Langfuse](https://langfuse.com/) (self-hosted or Cloud) + API keys
 
 ### Installation
@@ -165,27 +169,35 @@ src/
    ```sh
    cp .env.example .env
    ```
-4. Run the server
+   | Key | What |
+   | --- | --- |
+   | `GOOGLE_API_KEY`, `LLM_MODEL` | Gemini key and model |
+   | `DATABASE_URL` | PostgreSQL (checkpoints + contacts) |
+   | `SLACK_WEBHOOK_URL`, `APP_BASE_URL` | where the review link is posted, and the base of that link |
+   | `SENDER_NAME`, `SENDER_TEAM`, `SENDER_TITLE` | the signature on the email (until there is a login) |
+   | `MAIL_BACKEND` | `console` (default: print only) or `gmail` (really send) |
+   | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | needed only when `MAIL_BACKEND=gmail` |
+4. Run the server from `src/` (sample audio paths are relative to it)
    ```sh
-   uv run uvicorn main:app --reload --app-dir src
+   cd src
+   uv run uvicorn main:app --reload --port 8000
    ```
+5. Open http://localhost:8000/v1/voice-mail/record and record a memo
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- USAGE -->
 ## Usage
 
-_(planned)_
-
 | Method | Endpoint                              | Description                                                         |
 | ------ | ------------------------------------- | ------------------------------------------------------------------- |
+| `GET`  | `/v1/voice-mail/record`               | Record page: record with the microphone or pick a file              |
+| `POST` | `/v1/voice-mail/record`               | Upload audio (`multipart/form-data`) + `thread_id`; same as `/process` after saving the file |
 | `POST` | `/v1/voice-mail/process`              | Run the graph for a voice file path + `thread_id`; stops at review and sends the Slack link |
 | `GET`  | `/v1/voice-mail/{thread_id}/review`   | Review page (Jinja2): the current draft in editable fields          |
 | `POST` | `/v1/voice-mail/{thread_id}/edits`    | Save edits only; the graph stays paused (come back and approve later) |
 | `POST` | `/v1/voice-mail/{thread_id}/approval` | Approve & send (current field values) or reject → resumes the graph |
-| `GET`  | `/v1/voice-mail/{thread_id}/history`  | Execution history, final email, updated contacts                    |
-
-_Review/approval endpoint names are tentative._
+| `GET`  | `/v1/voice-mail/{thread_id}/history`  | Checkpoint history: each step's next node, quality score and loop count |
 
 <div align="center">
   <img src="docs/images/review-page.png" alt="Review page: callback warning, editable recipient email, subject and body, Reject / Revert / Save edits / Approve &amp; send buttons, voice analysis and self-correction history" width="900" />
@@ -202,19 +214,23 @@ _Demo GIF and screenshots will be added here._
 ## Roadmap
 
 - [ ] **v1** — Core requirements
-  - [ ] Audio-in & entity extraction
-  - [ ] Contact sync
-  - [ ] Self-correction loop (conditional edge)
-  - [ ] `AsyncPostgresSaver` + FastAPI API
-  - [ ] Callback node (report problems without stopping)
-  - [ ] Human-in-the-loop: Slack review link → edit & approve on a Jinja2 page
+  - [x] Audio-in & entity extraction
+  - [x] Contact sync
+  - [x] Self-correction loop (conditional edge)
+  - [x] `AsyncPostgresSaver` + FastAPI API
+  - [x] Callback node (report problems without stopping)
+  - [x] Human-in-the-loop: Slack review link → edit & approve on a Jinja2 page
+  - [x] Record in the browser (`/record`)
+  - [x] Real email sending (Gmail SMTP) after approval, guessed emails blocked
+  - [ ] Status shows `SENT` even when sending was skipped or failed — derive it from `send_status`
+  - [ ] Contacts table setup script, tests
 - [ ] **v2** — Evidence & differentiation
   - [ ] KO ↔ EN translation
   - [ ] Measure self-correction effect (before / after scores)
   - [ ] Critic reliability check
   - [ ] Streaming progress (SSE)
 - [ ] **v3** — Production-ready
-  - [ ] Real email sending (Gmail API / SMTP) with approval
+  - [ ] Login instead of `.env` sender settings; HTTPS deployment (needed for the microphone)
   - [ ] Docker Compose, GitHub Actions CI
 - [ ] **v4** — Advanced
   - [ ] Parallel recipients (`Send` API), long-term memory (`Store`)
@@ -237,6 +253,12 @@ _Demo GIF and screenshots will be added here._
 | **`POST /process` returns while waiting for review** | Differs from the brief ("run the whole pipeline at once") because HITL was added; the approval endpoint runs the rest. |
 | **Slack is sent from the application service, not inside the interrupt node** | On resume, the node that called `interrupt()` runs again from the top, so a side effect inside it would happen twice. |
 | **Callback node: fatal vs. warning** | Only problems that make the rest meaningless (e.g. silent audio) end the run; everything else is recorded and shown, so a review can still happen. |
+| **Recording page posts the file; the server names it** | The upload is saved as a random `uuid` name with only the original extension kept, so a crafted filename (`../../x`) cannot write outside `data/uploads/`. Uploads are git-ignored. |
+| **Gmail via SMTP + app password, not the Gmail API** | For one sender account, SMTP needs no OAuth consent screen or token refresh. `smtplib` is in the standard library, so no new dependency. |
+| **`smtplib` runs in `asyncio.to_thread`** | `smtplib` blocks while it waits for Gmail. Inside an async server that would freeze every other request, so the call is handed to a worker thread and awaited. |
+| **`MailSender` port with console and Gmail adapters** | Same pattern as the Slack notifier: the node only knows `send()`. `MAIL_BACKEND` picks the adapter; any value other than `gmail` (even a typo) falls back to console, so mail never goes out by accident. |
+| **A guessed address is never sent to** | When the recipient is not in the address book, the email is a placeholder. `send_email` refuses it unless the reviewer typed a real address. The placeholder is one constant shared by the node that sets it and the node that checks it. |
+| **Send failures return `False` instead of raising** | A Gmail outage records `send_status: 발송 실패` (send failed) and ends the run normally. Only the error type is logged, never the message, which could contain credentials. |
 
 _More decisions (translation strategy, language-specific critic rules) will be added in v2._
 
