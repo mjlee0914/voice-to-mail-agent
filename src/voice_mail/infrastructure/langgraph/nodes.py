@@ -1,5 +1,6 @@
 """노드 함수 모음"""
 import base64
+from pathlib import Path
 from langgraph.types import interrupt
 from langchain_core.exceptions import ModelError, ModelRateLimitError, ModelAPIError
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -11,6 +12,21 @@ from voice_mail.infrastructure.langgraph.schemas import AudioExtraction, Critiqu
 from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT
 
 logger = get_logger(__file__)
+
+# 확장자 → Gemini에 알려 줄 오디오 형식
+AUDIO_MIME_TYPES = {
+    ".wav": "audio/wav",
+    ".webm": "audio/webm",          # 브라우저(Chrome) 녹음 형식
+    ".mp3": "audio/mpeg",
+}
+
+def _audio_mime_type(audio_path: str) -> str:
+    """파일 확장자로 mime 타입을 정한다 (모르는 형식이면 ValueError)"""
+    suffix = Path(audio_path).suffix.lower()      # "a/b/memo.WEBM" → ".webm"
+    if suffix not in AUDIO_MIME_TYPES:
+        raise ValueError(f"지원하지 않는 오디오 형식이에요: {suffix or '(확장자 없음)'}")
+    return AUDIO_MIME_TYPES[suffix]
+
 
 def _encode_audio(audio_path: str) -> str:
     """파일경로를 받아서 base64 문자열을 돌려준다. (내부 헬퍼)"""
@@ -40,6 +56,12 @@ def _format_sender(state: VoiceMailState) -> str:
 
 
 async def process_audio_node(state: VoiceMailState)-> dict:
+    # 형식 확인은 LLM 호출 전에 따로 → 이 except는 "확장자 문제"만 잡음
+    try:
+        mime_type = _audio_mime_type(state["audio_path"])
+    except ValueError as e:
+        return {"fatal_error": str(e)}
+    
     try:
         audio_b64 = _encode_audio(state["audio_path"])
         message = HumanMessage(content=[
@@ -50,7 +72,7 @@ async def process_audio_node(state: VoiceMailState)-> dict:
         {
             "type": "audio",
             "base64": audio_b64,
-            "mime_type": "audio/wav"
+            "mime_type": mime_type,
         }
     ])
         structured_llm = get_llm().with_structured_output(AudioExtraction)
