@@ -1,6 +1,6 @@
 <a id="readme-top"></a>
 
-<p align="right"><strong>English</strong> | <a href="README.ko.md">한국어</a></p>
+<p align="right"><strong>한국어</strong> | <a href="README.en.md">English</a></p>
 
 <!-- PROJECT SHIELDS -->
 ![Status](https://img.shields.io/badge/status-WIP%20(v1)-orange)
@@ -15,269 +15,273 @@
   <h3 align="center">🎙️ voice-to-mail-agent</h3>
 
   <p align="center">
-    Voice memo → business email agent with LangGraph self-correction and human-in-the-loop approval.
+    음성 메모를 비즈니스 이메일로 바꿔 주는 에이전트 — LangGraph Self-Correction · 사람 승인(HITL)
     <br />
-    <a href="#usage"><strong>Usage »</strong></a>
+    <a href="#사용법"><strong>사용법 »</strong></a>
     ·
-    <a href="#roadmap"><strong>Roadmap »</strong></a>
+    <a href="#로드맵"><strong>로드맵 »</strong></a>
   </p>
 </div>
 
-> 🚧 **Work in progress.** The v1 flow runs end to end: record in the browser → draft → self-correction → Slack review link → edit & approve → real Gmail delivery. Sections marked _(planned)_ describe the intended design, not finished features.
+> 🚧 **개발 중입니다.** v1 흐름은 처음부터 끝까지 동작합니다: 브라우저 녹음 → 초안 → 자가수정 → Slack 검토 링크 → 수정 · 승인 → 실제 Gmail 발송. _(예정)_ 으로 표시된 부분은 완성된 기능이 아니라 설계 계획입니다.
 
 <!-- SCREENSHOT -->
 <div align="center">
-  <img src="docs/images/ui-mockup.png" alt="UI mockup: voice upload, pipeline progress, critic scores, final email, and contacts" width="900" />
-  <p><em>Early UI mockup (static HTML with fake data). The working pages are the <a href="#usage">record and review pages</a>.</em></p>
+  <img src="docs/images/record-page.png" alt="녹음 페이지: 마이크 버튼, 00:07 타이머, 미리듣기, 품질 점수 5점과 검토 페이지 열기 버튼이 있는 초록 결과 상자" width="900" />
+  <p><em>음성 메모를 보낸 뒤의 녹음 페이지입니다. 초안이 준비되었고, 검토 링크는 Slack으로도 전송됩니다. (실제 템플릿, 예시 데이터)</em></p>
 </div>
 
 <!-- TABLE OF CONTENTS -->
 <details>
-  <summary>Table of Contents</summary>
+  <summary>목차</summary>
   <ol>
     <li>
-      <a href="#about-the-project">About The Project</a>
+      <a href="#프로젝트-소개">프로젝트 소개</a>
       <ul>
-        <li><a href="#workflow">Workflow</a></li>
-        <li><a href="#architecture">Architecture</a></li>
-        <li><a href="#built-with">Built With</a></li>
+        <li><a href="#워크플로우">워크플로우</a></li>
+        <li><a href="#아키텍처">아키텍처</a></li>
+        <li><a href="#기술-스택">기술 스택</a></li>
       </ul>
     </li>
     <li>
-      <a href="#getting-started">Getting Started</a>
+      <a href="#시작하기">시작하기</a>
       <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
+        <li><a href="#사전-준비">사전 준비</a></li>
+        <li><a href="#설치">설치</a></li>
       </ul>
     </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#design-decisions">Design Decisions</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
+    <li><a href="#사용법">사용법</a></li>
+    <li><a href="#로드맵">로드맵</a></li>
+    <li><a href="#설계-결정과-이유">설계 결정과 이유</a></li>
+    <li><a href="#라이선스">라이선스</a></li>
+    <li><a href="#연락처">연락처</a></li>
+    <li><a href="#참고">참고</a></li>
   </ol>
 </details>
 
 <!-- ABOUT THE PROJECT -->
-## About The Project
+## 프로젝트 소개
 
-Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, and the agent turns it into a polished business email.
+_"김부장님한테 보고서 금요일까지 보내 달라고 메일 보내 줘"_ 처럼 짧은 음성 메모를 남기면, 에이전트가 격식을 갖춘 비즈니스 이메일로 다듬어 줍니다.
 
-- 🎙️ **Record in the browser**: a `/record` page records a memo with the microphone (`MediaRecorder`, webm) or takes a `.wav` / `.webm` / `.mp3` file, then starts the agent.
-- 🎧 **Audio-in**: sends the audio directly to a multimodal chat model (`init_chat_model`) to get the transcript, recipient, subject, and body.
-- 📇 **Contact sync**: matches the recipient against the address book and registers new contacts automatically.
-- 🔁 **Self-correction**: a critic node scores the draft (1–5) for formality, clarity, and deadlines; low-scoring drafts are refined (up to 2 times).
-- 🙋 **Human-in-the-loop**: before sending, the graph pauses (`interrupt`) and a review link is posted to Slack. The reviewer edits the draft on a web page and approves it; the graph resumes from the PostgreSQL checkpoint.
-- 🔔 **Callback node**: problems are reported to the user without crashing the run. Fatal ones end the run with a clear message; others become warnings while the flow continues.
-- 📤 **Real sending**: on approval the email goes out through Gmail SMTP (app password). A console sender is the default, and a guessed recipient address is never sent to.
-- 💾 **Persistence**: graph state is saved to PostgreSQL with `AsyncPostgresSaver` and served through a FastAPI REST API.
-- 🌐 **Bilingual (KO ↔ EN)** _(planned, v2)_: speak in Korean, send in English, with language-specific critic rules.
+- 🎙️ **브라우저 녹음**: `/record` 페이지에서 마이크로 바로 녹음하거나(`MediaRecorder`, webm) `.wav` / `.webm` / `.mp3` 파일을 골라 에이전트를 시작합니다.
+- 🎧 **Audio-in**: 오디오를 멀티모달 챗 모델(`init_chat_model`)에 직접 넣어 전사 원문 · 수신자 · 제목 · 본문을 추출합니다.
+- 📇 **주소록 동기화**: 수신자를 주소록과 매칭하고, 없으면 새 연락처로 자동 등록합니다.
+- 🔁 **Self-Correction**: Critic 노드가 격식 · 명확성 · 기한 포함 여부를 1~5점으로 채점하고, 점수가 낮으면 초안을 보완합니다 (최대 2회).
+- 🙋 **Human-in-the-loop**: 발송 직전에 그래프가 멈추고(`interrupt`) Slack으로 검토 링크를 보냅니다. 검토자가 웹 페이지에서 초안을 직접 수정하고 승인하면, PostgreSQL 체크포인트에서 그래프가 이어서 실행됩니다.
+- 🔔 **콜백 노드**: 문제가 생겨도 실행을 중단시키지 않고 사용자에게 알립니다. 치명적인 문제는 이유를 알린 뒤 종료하고, 나머지는 경고로 남긴 채 계속 진행합니다.
+- 📤 **실제 발송**: 승인하면 Gmail SMTP(앱 비밀번호)로 메일을 보냅니다. 기본값은 콘솔 출력이며, 추정한 이메일 주소로는 절대 보내지 않습니다.
+- 💾 **상태 저장**: `AsyncPostgresSaver`로 그래프 상태를 PostgreSQL에 저장하고, FastAPI REST API로 서빙합니다.
+- 🌐 **한↔영 이중 언어** _(예정, v2)_: 한국어로 말해도 영어 메일을 보낼 수 있고, 언어별 Critic 기준을 적용합니다.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
-### Workflow
+### 워크플로우
 
 ```
 [START]
    ▼
-[1. process_audio]   transcript · recipient · draft (subject, body)
+[1. process_audio]   음성 전사 · 수신자 식별 · 초안(제목, 본문) 구조화
    ▼
-[2. sync_contacts]   match address book · register new contacts
+[2. sync_contacts]   주소록 매칭 · 신규 연락처 자동 등록
    ▼
-[3. critique_draft] ◀──────────┐   formality · clarity · deadline (1–5)
+[3. critique_draft] ◀──────────┐   격식 · 명확성 · 기한 1~5점 채점
    │                           │
-   ├─ score ≤ 3 (max 2 loops) ──▶ [4. refine_draft]
+   ├─ 3점 이하 (최대 2회) ──▶ [4. refine_draft]
    │
-   └─ score ≥ 4 or 2 loops reached
+   └─ 4점 이상 or 2회 도달
    ▼
-[human_review] ⏸ interrupt   Slack gets a review link → web page: edit the draft & approve
-   │  (graph resumes from the PostgreSQL checkpoint)
-   ├─ approve (with edits) ──▶ [5. send_email]   Gmail SMTP (or console) · skips a guessed email ──▶ [END]
-   └─ reject ────────────────▶ [END]
+[human_review] ⏸ interrupt   Slack으로 검토 링크 전송 → 웹 페이지에서 초안 수정 · 승인
+   │  (PostgreSQL 체크포인트에서 그래프 재개)
+   ├─ 승인 (수정 반영) ──▶ [5. send_email]   Gmail SMTP (또는 콘솔) · 추정 이메일은 발송 안 함 ──▶ [END]
+   └─ 반려 ──────────────▶ [END]
 
- ⚠️ fatal problem at any step (e.g. silent audio) ──▶ [notify] tells the user ──▶ [END]
- ⚠️ non-fatal problems (guessed email, quality below threshold, Slack failure)
-    are recorded as warnings and shown to the user — the flow keeps going
+ ⚠️ 어느 단계든 치명적 문제 (예: 무음 오디오) ──▶ [notify] 사용자에게 알림 ──▶ [END]
+ ⚠️ 치명적이지 않은 문제 (추정 이메일, 품질 기준 미달, Slack 전송 실패)
+    → 경고로 기록해 사용자에게 보여 주고, 흐름은 멈추지 않음
 ```
 
-### Architecture
+### 아키텍처
 
-Layered (DDD-style) structure. Dependencies point inward: `presentation → application → domain ← infrastructure`.
+DDD 스타일의 4계층 구조입니다. 의존 방향은 안쪽을 향합니다: `presentation → application → domain ← infrastructure`
 
 ```
 src/
-├── main.py                  # FastAPI app entry
-├── wiring/                  # dependency assembly
+├── main.py                  # FastAPI 앱 진입점
+├── wiring/                  # 의존성 조립
 ├── shared/
-│   ├── core/                # config, exceptions, logger
-│   └── infra/               # database (AsyncPostgresSaver), LLM client
+│   ├── core/                # 설정, 예외, 로거
+│   └── infra/               # DB (AsyncPostgresSaver), LLM 클라이언트
 └── voice_mail/
-    ├── presentation/        # FastAPI routers, schemas, Jinja2 templates (record, review)
-    ├── application/         # use-case services
-    ├── domain/              # VoiceMailState, contacts, rules
-    │   └── service/         # ports (Protocol): workflow engine, notifier, mail sender
+    ├── presentation/        # FastAPI 라우터, 스키마, Jinja2 템플릿 (녹음, 검토)
+    ├── application/         # 유스케이스 서비스
+    ├── domain/              # VoiceMailState, 연락처, 규칙
+    │   └── service/         # Port (Protocol): 워크플로우 엔진, 알림, 메일 발송
     └── infrastructure/
-        ├── langgraph/       # nodes & workflow graph
-        ├── contacts/        # address book repository
-        ├── mail/            # mail senders: console, Gmail SMTP
-        └── slack/           # review-link notifier (Incoming Webhook)
+        ├── langgraph/       # 노드 · 워크플로우 그래프
+        ├── contacts/        # 주소록 저장소
+        ├── mail/            # 메일 발송: 콘솔, Gmail SMTP
+        └── slack/           # 검토 링크 알림 (Incoming Webhook)
 ```
 
-### Built With
+### 기술 스택
 
-| Area                | Stack                                          |
+| 영역                | 기술                                           |
 | ------------------- | ---------------------------------------------- |
 | Agent Orchestration | LangGraph, LangChain Core                      |
-| Model               | `init_chat_model` (Gemini 3.5 Flash, audio-in) |
+| Model               | `init_chat_model` (Gemini 3.5 Flash Audio-in)  |
 | Backend & Serving   | FastAPI, Uvicorn, Pydantic                     |
-| Frontend            | Jinja2 (record page, review & approval page), `MediaRecorder` |
+| Frontend            | Jinja2 (녹음 페이지, 초안 검토 · 승인 페이지), `MediaRecorder` |
 | Notification        | Slack Incoming Webhook                         |
-| Mail                | Gmail SMTP (`smtplib` + `asyncio.to_thread`, app password) |
+| Mail                | Gmail SMTP (`smtplib` + `asyncio.to_thread`, 앱 비밀번호) |
 | State Persistence   | PostgreSQL (`AsyncPostgresSaver`)              |
-| Observability       | Langfuse (LLM tracing, optional)               |
+| Observability       | Langfuse (LLM tracing, 선택)                   |
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
 <!-- GETTING STARTED -->
-## Getting Started
+## 시작하기
 
-> ⚠️ The address book uses a PostgreSQL `contacts` table. Its setup script is not in the repo yet _(planned)_.
+> ⚠️ 주소록은 PostgreSQL `contacts` 테이블을 사용합니다. 테이블 생성 스크립트는 아직 저장소에 없습니다 _(예정)_.
 
-### Prerequisites
+### 사전 준비
 
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/)
 - PostgreSQL
-- Gemini API key from [Google AI Studio](https://aistudio.google.com/) (free daily quota)
-- Slack Incoming Webhook URL (for review links)
-- _(optional, for real sending)_ a Gmail account with 2-Step Verification and an [app password](https://myaccount.google.com/apppasswords)
-- _(optional)_ [Langfuse](https://langfuse.com/) (self-hosted or Cloud) + API keys
+- [Google AI Studio](https://aistudio.google.com/)에서 발급한 Gemini API 키 (하루 무료 쿼터)
+- Slack Incoming Webhook URL (검토 링크 전송용)
+- _(실제 발송 시)_ 2단계 인증을 켠 Gmail 계정과 [앱 비밀번호](https://myaccount.google.com/apppasswords)
+- _(선택)_ [Langfuse](https://langfuse.com/) (self-hosted 또는 Cloud) + API 키
 
-### Installation
+### 설치
 
-1. Clone the repo
+1. 저장소 클론
    ```sh
    git clone https://github.com/mjlee0914/voice-to-mail-agent.git
    cd voice-to-mail-agent
    ```
-2. Install dependencies
+2. 의존성 설치
    ```sh
    uv sync
    ```
-3. Create `.env` from the example and fill in your keys
+3. 예시 파일로 `.env`를 만들고 키 입력
    ```sh
    cp .env.example .env
    ```
-   | Key | What |
+   | 키 | 용도 |
    | --- | --- |
-   | `GOOGLE_API_KEY`, `LLM_MODEL` | Gemini key and model |
-   | `DATABASE_URL` | PostgreSQL (checkpoints + contacts) |
-   | `SLACK_WEBHOOK_URL`, `APP_BASE_URL` | where the review link is posted, and the base of that link |
-   | `SENDER_NAME`, `SENDER_TEAM`, `SENDER_TITLE` | the signature on the email (until there is a login) |
-   | `MAIL_BACKEND` | `console` (default: print only) or `gmail` (really send) |
-   | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | needed only when `MAIL_BACKEND=gmail` |
-4. Run the server from `src/` (sample audio paths are relative to it)
+   | `GOOGLE_API_KEY`, `LLM_MODEL` | Gemini 키와 모델 |
+   | `DATABASE_URL` | PostgreSQL (체크포인트 + 주소록) |
+   | `SLACK_WEBHOOK_URL`, `APP_BASE_URL` | 검토 링크를 보낼 곳과 링크 앞부분 주소 |
+   | `SENDER_NAME`, `SENDER_TEAM`, `SENDER_TITLE` | 메일 서명 (로그인 기능 전까지) |
+   | `MAIL_BACKEND` | `console` (기본값: 출력만) 또는 `gmail` (실제 발송) |
+   | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | `MAIL_BACKEND=gmail`일 때만 필요 |
+4. `src/`에서 서버 실행 (샘플 오디오 경로가 `src/` 기준입니다)
    ```sh
    cd src
    uv run uvicorn main:app --reload --port 8000
    ```
-5. Open http://localhost:8000/v1/voice-mail/record and record a memo
+5. http://localhost:8000/v1/voice-mail/record 를 열고 음성 메모 녹음
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
 <!-- USAGE -->
-## Usage
+## 사용법
 
-| Method | Endpoint                              | Description                                                         |
-| ------ | ------------------------------------- | ------------------------------------------------------------------- |
-| `GET`  | `/v1/voice-mail/record`               | Record page: record with the microphone or pick a file              |
-| `POST` | `/v1/voice-mail/record`               | Upload audio (`multipart/form-data`) + `thread_id`; same as `/process` after saving the file |
-| `POST` | `/v1/voice-mail/process`              | Run the graph for a voice file path + `thread_id`; stops at review and sends the Slack link |
-| `GET`  | `/v1/voice-mail/{thread_id}/review`   | Review page (Jinja2): the current draft in editable fields          |
-| `POST` | `/v1/voice-mail/{thread_id}/edits`    | Save edits only; the graph stays paused (come back and approve later) |
-| `POST` | `/v1/voice-mail/{thread_id}/approval` | Approve & send (current field values) or reject → resumes the graph |
-| `GET`  | `/v1/voice-mail/{thread_id}/history`  | Checkpoint history: each step's next node, quality score and loop count |
+| Method | Endpoint                              | 설명                                                        |
+| ------ | ------------------------------------- | ----------------------------------------------------------- |
+| `GET`  | `/v1/voice-mail/record`               | 녹음 페이지: 마이크로 녹음하거나 파일 선택                  |
+| `POST` | `/v1/voice-mail/record`               | 오디오 업로드(`multipart/form-data`) + `thread_id` → 파일 저장 후 `/process`와 같은 흐름 |
+| `POST` | `/v1/voice-mail/process`              | 음성 파일 경로 + `thread_id`로 실행 → 검토 대기에서 멈추고 Slack 링크 전송 |
+| `GET`  | `/v1/voice-mail/{thread_id}/review`   | 검토 페이지 (Jinja2): 현재 초안을 수정 가능한 입력칸으로 표시 |
+| `POST` | `/v1/voice-mail/{thread_id}/edits`    | 수정 내용만 저장. 그래프는 멈춘 채 유지 (나중에 다시 와서 승인) |
+| `POST` | `/v1/voice-mail/{thread_id}/approval` | 승인하고 발송(현재 입력값 사용) 또는 반려 → 그래프 재개      |
+| `GET`  | `/v1/voice-mail/{thread_id}/history`  | 체크포인트 이력: 단계별 다음 노드 · 품질 점수 · 루프 횟수   |
 
 <div align="center">
-  <img src="docs/images/review-page.png" alt="Review page: callback warning, editable recipient email, subject and body, Reject / Revert / Save edits / Approve &amp; send buttons, voice analysis and self-correction history" width="900" />
-  <p><em>Review page (<a href="src/voice_mail/presentation/templates/review.html">Jinja2 template</a>, rendered with sample data). Opened from the Slack link. Buttons: Reject · Revert · Save edits · Approve &amp; send.</em></p>
-  <img src="docs/images/review-confirm.png" alt="Confirmation dialog before sending: recipient, email, subject, guessed-email warning" width="900" />
-  <p><em>Approve &amp; send asks once more before sending, and warns if the guessed email was left unchanged.</em></p>
+  <img src="docs/images/record-page.png" alt="초안 준비 결과와 검토 링크가 보이는 녹음 페이지" width="900" />
+  <p><em>1. 녹음 페이지 (<a href="src/voice_mail/presentation/templates/record.html">Jinja2 템플릿</a>): 녹음하거나 파일을 고른 뒤 <strong>메일 초안 만들기</strong>를 누릅니다. 초안이 준비되면 검토 링크가 이 화면과 Slack에 함께 표시됩니다.</em></p>
+  <img src="docs/images/review-page.png" alt="검토 페이지: 콜백 경고, 수정 가능한 받는 사람 이메일 · 제목 · 본문, 반려 · 되돌리기 · 수정 저장 · 승인하고 발송 버튼, 음성 분석 결과와 자가수정 이력" width="900" />
+  <p><em>2. 검토 페이지 (<a href="src/voice_mail/presentation/templates/review.html">Jinja2 템플릿</a>, 예시 데이터로 렌더링). Slack 링크를 열면 나오는 화면입니다. 버튼: 반려 · 되돌리기 · 수정 저장 · 승인하고 발송.</em></p>
+  <img src="docs/images/review-confirm.png" alt="발송 전 확인 창: 받는 사람, 이메일, 제목, 추정 이메일 경고" width="900" />
+  <p><em>3. 승인하고 발송을 누르면 발송 전에 한 번 더 확인하고, 추정 이메일을 그대로 두면 경고합니다.</em></p>
+  <img src="docs/images/review-sent.png" alt="발송 후 검토 페이지: 읽기 전용 입력칸과 받는 사람에게 발송 완료라는 초록 안내" width="900" />
+  <p><em>4. 승인하면 Gmail SMTP로 발송되고, 페이지는 발송 결과와 함께 읽기 전용으로 바뀝니다.</em></p>
 </div>
 
-_Demo GIF and screenshots will be added here._
+_스크린샷은 실제 템플릿을 예시 데이터(가짜 이름, <code>example.com</code> 주소)로 렌더링한 것입니다. 데모 GIF는 추후 추가할 예정입니다._
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
 <!-- ROADMAP -->
-## Roadmap
+## 로드맵
 
-- [ ] **v1** — Core requirements
-  - [x] Audio-in & entity extraction
-  - [x] Contact sync
-  - [x] Self-correction loop (conditional edge)
+- [ ] **v1** — 발제 필수 조건
+  - [x] Audio-in · 엔티티 추출
+  - [x] 주소록 동기화
+  - [x] Self-Correction 루프 (조건부 엣지)
   - [x] `AsyncPostgresSaver` + FastAPI API
-  - [x] Callback node (report problems without stopping)
-  - [x] Human-in-the-loop: Slack review link → edit & approve on a Jinja2 page
-  - [x] Record in the browser (`/record`)
-  - [x] Real email sending (Gmail SMTP) after approval, guessed emails blocked
-  - [ ] Status shows `SENT` even when sending was skipped or failed — derive it from `send_status`
-  - [ ] Contacts table setup script, tests
-- [ ] **v2** — Evidence & differentiation
-  - [ ] KO ↔ EN translation
-  - [ ] Measure self-correction effect (before / after scores)
-  - [ ] Critic reliability check
-  - [ ] Streaming progress (SSE)
-- [ ] **v3** — Production-ready
-  - [ ] Login instead of `.env` sender settings; HTTPS deployment (needed for the microphone)
+  - [x] 콜백 노드 (멈추지 않고 문제 알리기)
+  - [x] Human-in-the-loop: Slack 검토 링크 → Jinja2 페이지에서 수정 · 승인
+  - [x] 브라우저 녹음 (`/record`)
+  - [x] 승인 후 실제 메일 발송 (Gmail SMTP), 추정 이메일 차단
+  - [ ] 발송을 건너뛰거나 실패해도 상태가 `SENT`로 표시되는 문제 → `send_status`로 판단하도록 수정
+  - [ ] 주소록 테이블 생성 스크립트, 테스트
+- [ ] **v2** — 증명 + 차별화
+  - [ ] 한↔영 번역
+  - [ ] Self-Correction 효과 측정 (루프 전 / 후 점수)
+  - [ ] Critic 신뢰도 검증
+  - [ ] 진행 상태 스트리밍 (SSE)
+- [ ] **v3** — 실서비스화
+  - [ ] `.env` 발신자 설정 대신 로그인, HTTPS 배포 (마이크 사용에 필요)
   - [ ] Docker Compose, GitHub Actions CI
-- [ ] **v4** — Advanced
-  - [ ] Parallel recipients (`Send` API), long-term memory (`Store`)
-  - [ ] AWS deployment
+- [ ] **v4** — 심화
+  - [ ] 병렬 수신자 처리 (`Send` API), 장기 기억 (`Store`)
+  - [ ] AWS 배포
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
 
 <!-- DESIGN DECISIONS -->
-## Design Decisions
+## 설계 결정과 이유
 
-| Decision | Why |
+| 결정 | 이유 |
 | --- | --- |
-| **Gemini Flash** for audio-in (instead of the brief's OpenAI audio model) | Tutor instruction (Gemini 3.5 Flash via Google AI Studio, free daily quota). `init_chat_model` keeps the graph provider-agnostic, so the model is just `LLM_MODEL` in `.env`. |
-| **Switched from 3.8 Flash back to 3.5 Flash** | I first chose the newer 3.8 Flash, but the audio spike hung. To isolate the cause I (1) listed models: the ID and key were valid, (2) sent a text-only prompt to 3.8: `504 DEADLINE_EXCEEDED` after ~60 s, so audio was not the problem, (3) sent the same prompt to 3.5: answered. The SDK silently retries 504s, which made it look like a freeze. Swapping the model was a one-line `.env` change. |
-| **Self-correction is the core** | The critic ⇄ refine loop is what turns a rough voice memo into a sendable email, so it gets the most attention. |
-| **HITL via a Slack link, not Slack buttons** | Buttons inside Slack need Slack App Interactivity and a public URL (e.g. ngrok). A link to our own Jinja2 page needs only an Incoming Webhook, and the click goes straight to FastAPI. |
-| **Reviewer edits the draft directly** | The human is the final authority: the edited subject/body is passed back with `Command(resume=...)` and overwrites the draft in state. |
-| **Four buttons: Reject · Revert · Save edits · Approve & send** | One combined "approve with edits" button felt risky (accidental send while editing). *Save* keeps the graph paused and stores edits in the checkpoint (`aupdate_state`) so the reviewer can come back later. *Revert* resets the fields to the last saved state. |
-| **Approve sends the current field values, plus a confirmation step** | Unsaved edits are never lost, and approving does not depend on *Save* having worked. A final "Send this email?" check shows recipient, email, and subject (with the guessed-email warning) because sending cannot be undone. |
-| **`POST /process` returns while waiting for review** | Differs from the brief ("run the whole pipeline at once") because HITL was added; the approval endpoint runs the rest. |
-| **Slack is sent from the application service, not inside the interrupt node** | On resume, the node that called `interrupt()` runs again from the top, so a side effect inside it would happen twice. |
-| **Callback node: fatal vs. warning** | Only problems that make the rest meaningless (e.g. silent audio) end the run; everything else is recorded and shown, so a review can still happen. |
-| **Recording page posts the file; the server names it** | The upload is saved as a random `uuid` name with only the original extension kept, so a crafted filename (`../../x`) cannot write outside `data/uploads/`. Uploads are git-ignored. |
-| **Gmail via SMTP + app password, not the Gmail API** | For one sender account, SMTP needs no OAuth consent screen or token refresh. `smtplib` is in the standard library, so no new dependency. |
-| **`smtplib` runs in `asyncio.to_thread`** | `smtplib` blocks while it waits for Gmail. Inside an async server that would freeze every other request, so the call is handed to a worker thread and awaited. |
-| **`MailSender` port with console and Gmail adapters** | Same pattern as the Slack notifier: the node only knows `send()`. `MAIL_BACKEND` picks the adapter; any value other than `gmail` (even a typo) falls back to console, so mail never goes out by accident. |
-| **A guessed address is never sent to** | When the recipient is not in the address book, the email is a placeholder. `send_email` refuses it unless the reviewer typed a real address. The placeholder is one constant shared by the node that sets it and the node that checks it. |
-| **Send failures return `False` instead of raising** | A Gmail outage records `send_status: 발송 실패` (send failed) and ends the run normally. Only the error type is logged, never the message, which could contain credentials. |
+| 오디오 입력에 **Gemini Flash** 사용 (발제의 OpenAI 오디오 모델 대신) | 튜터님 안내에 따라 Gemini 3.5 Flash(Google AI Studio, 하루 무료 쿼터)를 사용합니다. `init_chat_model` 덕분에 그래프는 provider에 묶이지 않으며, 모델은 `.env`의 `LLM_MODEL` 한 줄로 바꿀 수 있습니다. |
+| **3.8 Flash → 3.5 Flash로 되돌림** | 처음에는 더 새로운 3.8 Flash를 선택했지만 오디오 스파이크가 멈췄습니다. 원인을 좁히기 위해 (1) 모델 목록을 조회해 ID와 키가 정상임을 확인했고, (2) 3.8에 텍스트만 보냈더니 약 60초 후 `504 DEADLINE_EXCEEDED`가 발생해 오디오 문제가 아님을 확인했으며, (3) 3.5에 같은 텍스트를 보내 정상 응답을 받았습니다. SDK가 504를 조용히 재시도하여 멈춘 것처럼 보였던 것입니다. 모델 교체는 `.env` 한 줄로 끝났습니다. |
+| **자가수정이 핵심** | 거친 음성 메모를 보낼 수 있는 메일로 만드는 것이 critic ⇄ refine 루프이므로, 가장 많은 공을 들였습니다. |
+| **HITL은 Slack 버튼이 아니라 링크로** | Slack 안의 버튼은 Slack App Interactivity와 외부 주소(ngrok 등)가 필요합니다. 자체 Jinja2 페이지 링크는 Incoming Webhook만 있으면 되고, 클릭이 FastAPI로 바로 들어옵니다. |
+| **검토자가 초안을 직접 수정** | 최종 결정권은 사람에게 있습니다. 수정한 제목 · 본문을 `Command(resume=...)`로 넘겨 state의 초안을 덮어씁니다. |
+| **버튼 4개: 반려 · 되돌리기 · 수정 저장 · 승인하고 발송** | "수정 내용으로 승인" 버튼 하나만 두면 수정 중 실수로 발송될 위험이 있었습니다. *수정 저장*은 그래프를 멈춘 채로 수정본만 checkpoint에 저장하여(`aupdate_state`) 나중에 다시 와서 승인할 수 있게 합니다. *되돌리기*는 입력칸을 마지막 저장 상태로 되돌립니다. |
+| **승인은 현재 입력값으로 + 발송 전 확인** | 저장하지 않은 수정도 잃지 않으며, 승인이 *수정 저장*의 성공 여부에 의존하지 않습니다. 발송은 되돌릴 수 없으므로, 받는 사람 · 이메일 · 제목(추정 이메일 경고 포함)을 한 번 더 보여 주고 확인을 받습니다. |
+| **`POST /process`는 검토 대기 상태로 응답** | HITL이 추가되어 발제("전체를 한 번에 실행")와 달라졌습니다. 나머지 단계는 승인 API가 실행합니다. |
+| **Slack 전송은 interrupt 노드 안이 아니라 application 서비스에서** | 재개할 때 `interrupt()`를 호출한 노드가 처음부터 다시 실행되므로, 노드 안에 부수효과를 두면 두 번 일어납니다. |
+| **콜백 노드: 치명적 문제 vs 경고** | 이후 단계가 의미 없어지는 문제(예: 무음 오디오)만 실행을 종료하고, 나머지는 기록 · 표시만 하여 검토 단계까지는 진행할 수 있게 합니다. |
+| **녹음 페이지는 파일을 올리고, 이름은 서버가 정함** | 업로드 파일은 원래 확장자만 남기고 랜덤 `uuid` 이름으로 저장합니다. 조작된 파일 이름(`../../x`)으로 `data/uploads/` 밖에 파일을 쓸 수 없습니다. 업로드 폴더는 git에서 제외합니다. |
+| **Gmail API가 아니라 SMTP + 앱 비밀번호** | 보내는 계정이 하나라면 SMTP는 OAuth 동의 화면이나 토큰 갱신이 필요 없습니다. `smtplib`은 표준 라이브러리이므로 의존성도 늘어나지 않습니다. |
+| **`smtplib`은 `asyncio.to_thread`에서 실행** | `smtplib`은 Gmail 응답을 기다리는 동안 멈춰 있습니다. async 서버에서 그대로 호출하면 다른 요청까지 모두 멈추므로, 작업 스레드에 맡기고 `await`로 결과만 기다립니다. |
+| **`MailSender` Port + 콘솔 · Gmail 어댑터** | Slack 알림과 같은 패턴입니다. 노드는 `send()`만 알고 있습니다. `MAIL_BACKEND`로 어댑터를 선택하며, `gmail`이 아닌 값은 (오타라도) 콘솔로 처리되어 실수로 메일이 발송되지 않습니다. |
+| **추정한 주소로는 절대 보내지 않음** | 주소록에 없는 수신자에게는 임시 주소가 들어갑니다. 검토자가 실제 주소로 고치지 않으면 `send_email`이 발송을 거부합니다. 임시 주소는 넣는 노드와 검사하는 노드가 하나의 상수를 공유합니다. |
+| **발송 실패는 예외 대신 `False`** | Gmail 장애가 발생해도 `send_status: 발송 실패`로 기록하고 실행은 정상 종료합니다. 에러 메시지에는 인증 정보가 섞일 수 있으므로 에러 타입만 로그에 남깁니다. |
 
-_More decisions (translation strategy, language-specific critic rules) will be added in v2._
+_번역 방식, 언어별 Critic 기준 등의 결정은 v2에서 추가할 예정입니다._
 
 <!-- LICENSE -->
-## License
+## 라이선스
 
-_TBD_
+_미정_
 
 <!-- CONTACT -->
-## Contact
+## 연락처
 
-Myungji Lee — [@mjlee0914](https://github.com/mjlee0914)
+이명지 — [@mjlee0914](https://github.com/mjlee0914)
 
-Project Link: [https://github.com/mjlee0914/voice-to-mail-agent](https://github.com/mjlee0914/voice-to-mail-agent)
+프로젝트 링크: [https://github.com/mjlee0914/voice-to-mail-agent](https://github.com/mjlee0914/voice-to-mail-agent)
 
 <!-- ACKNOWLEDGMENTS -->
-## Acknowledgments
+## 참고
 
-- Teamsparta KANT AX bootcamp — mini project brief
+- 팀스파르타 KANT AX 부트캠프 — 미니프로젝트 발제
 - [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+<p align="right">(<a href="#readme-top">맨 위로</a>)</p>
