@@ -4,8 +4,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from shared.infra.llm import get_llm
 from voice_mail.domain.repository.contacts_repository import ContactsRepository
 from voice_mail.domain.state import VoiceMailState
-from voice_mail.infrastructure.langgraph.schemas import AudioExtraction
-from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT
+from voice_mail.infrastructure.langgraph.schemas import AudioExtraction, CritiqueResult, RefinedDraft
+from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT
 
 def _encode_audio(audio_path: str) -> str:
     """파일경로를 받아서 base64 문자열을 돌려준다. (내부 헬퍼)"""
@@ -80,11 +80,60 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
     return sync_contacts_node
 
 async def critique_draft_node(state: VoiceMailState) -> dict:
-    ...
+    """초안 채점 -> 점수 + 피드백 + 이력 누적"""
+    draft = f"""
+[받아쓰기]
+{state["transcript"]}
+
+[마감 기한]
+{state["deadline"]}
+
+[제목]
+{state["draft_subject"]}
+
+[본문]
+{state["draft_body"]}
+"""
+    structured_llm = get_llm().with_structured_output(CritiqueResult)
+    result = await structured_llm.ainvoke([
+        SystemMessage(content=CRITIQUE_PROMPT),
+        HumanMessage(content=draft)
+    ])
+
+    return {
+        "quality_score": result.score,
+        "feedback": result.feedback,
+        "critique_history": [{"score": result.score, "feedback": result.feedback}],
+    }
+    
 
 async def refine_draft_node(state: VoiceMailState) -> dict:
-    ...
+    """피드백 반영 -> 제목/본문 덮어쓰기 + 반복 횟수 + 1"""
+    draft = f"""
+[받아쓰기]
+{state["transcript"]}
 
+[피드백]
+{state["feedback"]}
+
+[제목]
+{state["draft_subject"]}
+
+[본문]
+{state["draft_body"]}
+"""
+    structured_llm = get_llm().with_structured_output(RefinedDraft)
+    result = await structured_llm.ainvoke([
+        SystemMessage(content=REFINE_PROMPT),
+        HumanMessage(content=draft),
+    ])
+
+    return {
+        "draft_subject": result.draft_subject,
+        "draft_body": result.draft_body,
+        "iteration_count": state.get("iteration_count", 0) + 1,
+    }
+    
 async def send_email_node(state: VoiceMailState) -> dict:
     ...
 
