@@ -26,6 +26,17 @@ def _encode_audio(audio_path: str) -> str:
     return encoded.decode("utf-8")
 
 
+def _format_sender(state: VoiceMailState) -> str:
+    """[발신자] 블록 문자열을 만든다 (내부 헬퍼, 세 노드가 같이 씀)"""
+    # 직함이 없으면(None) "없음" → 프롬프트 규칙대로 LLM이 [발신자 직함]과 [발신자 팀]을 빼고, 지어내지 않음
+    return (
+        "[발신자]\n"
+        f"팀: {state['sender_team'] or '없음'}\n"
+        f"이름: {state['sender_name']}\n"
+        f"직함: {state.get('sender_title') or '없음'}"
+    )
+
+
 async def process_audio_node(state: VoiceMailState)-> dict:
     """음성파일 -> 받아쓰기 + 수신자/기한 추출 + 메일 초안"""
     audio_b64 = _encode_audio(state["audio_path"])
@@ -33,7 +44,7 @@ async def process_audio_node(state: VoiceMailState)-> dict:
     message = HumanMessage(content=[
         {
             "type": "text",
-            "text": f"[발신자]\n{state['sender_name']}\n\n이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
+            "text": f"{_format_sender(state)}\n\n이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
         },
         {
             "type": "audio",
@@ -85,8 +96,7 @@ def make_sync_contacts_node(contacts_repo: ContactsRepository):
 async def critique_draft_node(state: VoiceMailState) -> dict:
     """초안 채점 -> 점수 + 피드백 + 이력 누적"""
     draft = f"""
-[발신자]
-{state["sender_name"]}
+{_format_sender(state)}
 
 [받아쓰기]
 {state["transcript"]}
@@ -116,8 +126,7 @@ async def critique_draft_node(state: VoiceMailState) -> dict:
 async def refine_draft_node(state: VoiceMailState) -> dict:
     """피드백 반영 -> 제목/본문 덮어쓰기 + 반복 횟수 + 1"""
     draft = f"""
-[발신자]
-{state["sender_name"]}
+{_format_sender(state)}
 
 [받아쓰기]
 {state["transcript"]}

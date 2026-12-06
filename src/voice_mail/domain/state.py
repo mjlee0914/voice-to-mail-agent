@@ -5,7 +5,9 @@ class VoiceMailState(TypedDict):
     """AsyncPostgresSaver에 저장되는 영속 상태 스키마"""
     # ── 입력 (API가 채움) 
     audio_path: str  # 음성 파일 경로 (bytes를 넣지 않음 → checkpoint가 가벼워짐)
-    sender_name: str # API가 알아서 현재 사용자에게서 채움 (사용자는 입력하지 않음)
+    sender_name: str # 발신자 이름
+    sender_title: str | None # 발신자 직함
+    sender_team: str | None # 발신자 소속
 
     # ── 음성 추출 (process_audio)
     transcript: str  # 음성을 글로 옮긴 원문 (비어 있으면 무음/깨진 오디오 → fatal)
