@@ -3,7 +3,8 @@
 - POST /v1/voice-mail/process              → 201, 음성 → 메일 초안 (검토 대기에서 멈추거나 실패로 끝남)
 - GET  /v1/voice-mail/{thread_id}/history  → 200, 체크포인트 기록 (최신 → 과거)
 """
-from fastapi import APIRouter, Depends, status, Request
+from uuid import uuid4
+from fastapi import APIRouter, Depends, status, Request, File, Form, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pathlib import Path
@@ -19,6 +20,9 @@ router = APIRouter(prefix="/v1/voice-mail", tags=["Voice Mail API"])
 #   router.py → v1 → routers → presentation  (parents[2] = presentation 폴더)
 TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+# 업로드 저장 폴더: 프로젝트 루트/data/uploads  (router.py에서 5단계 위 = 프로젝트 루트)
+UPLOAD_DIR = Path(__file__).resolve().parents[5] / "data" / "uploads"
 
 # 결과 객체(domain) → 응답 스키마(API) 변환
 def _to_response(res: WorkflowExecutionResult) -> MailWorkflowResponse:
@@ -55,6 +59,36 @@ async def process_voice_mail(
         user.team,
     )
     return APIResponse.ok(data=_to_response(res))
+
+# 녹음 페이지 (HTML)
+@router.get("/record", response_class=HTMLResponse)
+async def record_page(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),                     # 발신자 정보를 주는 함수
+):
+    # None인 값(직함·팀 없음)은 빼고 이어 붙이기 → "마케팅팀 홍길동 대리"
+    sender_label = " ".join(v for v in (user.team, user.name, user.title) if v)
+    return templates.TemplateResponse(request, "record.html", {"sender_label": sender_label})
+
+
+# 녹음 업로드 → 파일 저장 → /process와 같은 흐름
+@router.post("/record", response_model=APIResponse[MailWorkflowResponse], status_code=status.HTTP_201_CREATED)
+async def record_upload(
+    thread_id: str = Form(min_length=2),                   # multipart의 글자 필드
+    audio: UploadFile = File(...),                         # multipart의 파일 필드
+    service: VoiceMailApplicationService = Depends(provide_voice_mail_service),
+    user: CurrentUser = Depends(get_current_user),
+):
+    # 파일 이름은 사용자가 정한 값이라 경로에 그대로 쓰지 않음 (../ 같은 경로 공격 방지)
+    #   → 확장자만 가져오고, 이름은 서버가 새로 만듦
+    suffix = Path(audio.filename or "").suffix.lower() # "회의메모.WEBM" → ".webm"   (확장자만 꺼냄)
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True) # data/uploads 폴더가 없으면 만듦 (있으면 그냥 넘어감)
+    saved = UPLOAD_DIR / f"{uuid4().hex}{suffix}" # data/uploads/3f9a…c1.webm   (이름은 서버가 랜덤으로 새로 만듦)
+    saved.write_bytes(await audio.read()) # 업로드된 오디오를 그 파일로 저장
+
+    # 저장한 "파일 경로"를 그래프에 넘김 → /process와 똑같은 흐름
+    res = await service.process(thread_id, str(saved), user.name, user.title, user.team)
+    return APIResponse.ok(data=_to_response(res)) # 결과를 /process와 같은 모양으로 응답
 
 
 # 2. 진행 기록 조회
