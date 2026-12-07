@@ -10,7 +10,7 @@ from voice_mail.domain.repository.contacts_repository import ContactsRepository
 from voice_mail.domain.service.mail_sender import MailSender
 from voice_mail.domain.state import VoiceMailState
 from voice_mail.infrastructure.langgraph.schemas import AudioExtraction, CritiqueResult, RefinedDraft
-from voice_mail.infrastructure.langgraph.prompts import PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT
+from voice_mail.infrastructure.langgraph.prompts import TRANSCRIBE_PROMPT, PROCESS_AUDIO_PROMPT, CRITIQUE_PROMPT, REFINE_PROMPT   # S-① 새 프롬프트 이름
 
 logger = get_logger(__file__)
 
@@ -68,21 +68,31 @@ async def process_audio_node(state: VoiceMailState)-> dict:
     
     try:
         audio_b64 = _encode_audio(state["audio_path"])
-        message = HumanMessage(content=[
-        {
-            "type": "text",
-            "text": f"{_format_sender(state)}\n\n이 음성 메모를 받아 적고, 내용대로 비즈니스 메일 초안을 작성해 줘."
-        },
-        {
-            "type": "audio",
-            "base64": audio_b64,
-            "mime_type": mime_type,
-        }
-    ])
+
+        # ── ① 받아쓰기 전용: 오디오 + 짧은 지시만 (템플릿 X, structured output X)
+        transcribe_msg = HumanMessage(content=[
+            {"type": "text", "text": TRANSCRIBE_PROMPT},                       # S-② 받아쓰기 지시문 (prompts에서 import한 것)
+            {"type": "audio", "base64": audio_b64, "mime_type": mime_type},
+        ])
+        heard = await get_llm().ainvoke([transcribe_msg])                   # S-③ 보낼 메시지 리스트
+        transcript = heard.text.strip()                           # S-④ 응답에서 "글자만" 꺼내는 속성 (괄호 X)
+
+        logger.info("[audio] 받아쓰기 꺼내기 완료: %s", transcript)
+        # 무음 체크를 여기로 당김 → 받아쓰기가 비면 ② 호출을 아예 안 함 (API 비용 절약)
+        if not transcript:                                              # S-⑤
+            return {"fatal_error": "음성에서 내용을 알아들을 수 없어요. 마이크나 파일을 확인해 주세요."}
+
+        # ── ② 메일 작성: 받아쓰기 "글자"만 보냄 (오디오 X) → critique/refine와 같은 [칸] 형식
+        draft_msg = HumanMessage(content=f"""
+{_format_sender(state)}
+
+[받아쓰기]
+{transcript}
+""")                                                              # S-⑥ ①에서 얻은 글자
         structured_llm = get_llm().with_structured_output(AudioExtraction)
         result = await structured_llm.ainvoke([
             SystemMessage(content=PROCESS_AUDIO_PROMPT),
-            message,
+            draft_msg,                                                 # S-⑦ ②에서 만든 메시지
             ])
     except FileNotFoundError:
         return {"fatal_error": f"오디오 파일을 찾을 수 없어요: {state['audio_path']}"}
@@ -96,8 +106,7 @@ async def process_audio_node(state: VoiceMailState)-> dict:
     except ModelError as e:
         return {"fatal_error": f"음성 분석 중 오류가 있어 원인 해결 중입니다.: {e}"}
 
-    if not result.transcript.strip():
-        return {"fatal_error": "음성에서 내용을 알아들을 수 없어요. 마이크나 파일을 확인해 주세요."}
+    # (무음 체크는 ① 바로 뒤로 옮겼음)
     if result.recipient_name is None:
         return {"fatal_error": "받는 사람 이름이 음성에 없어요. 누구에게 보낼지 말해 주세요."}
 
@@ -106,7 +115,7 @@ async def process_audio_node(state: VoiceMailState)-> dict:
         warnings.append("마감 기한을 말하지 않아서 기한 없이 작성했어요.")
 
     return {
-        "transcript": result.transcript,
+        "transcript": transcript,                                    # S-⑧ result.transcript는 이제 없음
         "recipient_name": result.recipient_name,
         "spoken_email": result.spoken_email,
         "draft_subject": result.draft_subject,

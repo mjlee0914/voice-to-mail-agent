@@ -65,7 +65,7 @@
 Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, and the agent turns it into a polished business email.
 
 - 🎙️ **Record in the browser**: a `/record` page records a memo with the microphone (`MediaRecorder`, webm) or takes a `.wav` / `.webm` / `.mp3` file, then starts the agent.
-- 🎧 **Audio-in**: sends the audio directly to a multimodal chat model (`init_chat_model`) to get the transcript, recipient, subject, and body.
+- 🎧 **Audio-in**: sends the audio directly to a multimodal chat model (`init_chat_model`) for a verbatim transcript, then extracts the recipient, subject, and body from that transcript alone (two calls).
 - 📇 **Contact sync**: matches the recipient against the address book and registers new contacts automatically.
 - 🔁 **Self-correction**: a critic node scores the draft (1–5) for formality, clarity, and deadlines; low-scoring drafts are refined (up to 2 times).
 - 🙋 **Human-in-the-loop**: before sending, the graph pauses (`interrupt`) and a review link is posted to Slack. The reviewer edits the draft on a web page and approves it; the graph resumes from the PostgreSQL checkpoint.
@@ -81,7 +81,7 @@ Record a short voice memo like _"Tell Manager Kim the report is due Friday"_, an
 ```
 [START]
    ▼
-[1. process_audio]   transcript · recipient · draft (subject, body)
+[1. process_audio]   ① transcript (audio only)  ② recipient · draft (transcript text only)
    ▼
 [2. sync_contacts]   match address book · register new contacts
    ▼
@@ -226,6 +226,7 @@ _Screenshots are the real templates rendered with sample data (fake names, <code
   - [x] Human-in-the-loop: Slack review link → edit & approve on a Jinja2 page
   - [x] Record in the browser (`/record`)
   - [x] Real email sending (Gmail SMTP) after approval, guessed emails blocked
+  - [x] Split transcription and drafting into two calls (stops invented transcripts)
   - [ ] Status shows `SENT` even when sending was skipped or failed — derive it from `send_status`
   - [ ] Contacts table setup script, tests
 - [ ] **v2** — Evidence & differentiation
@@ -262,6 +263,7 @@ _Screenshots are the real templates rendered with sample data (fake names, <code
 | **`smtplib` runs in `asyncio.to_thread`** | `smtplib` blocks while it waits for Gmail. Inside an async server that would freeze every other request, so the call is handed to a worker thread and awaited. |
 | **`MailSender` port with console and Gmail adapters** | Same pattern as the Slack notifier: the node only knows `send()`. `MAIL_BACKEND` picks the adapter; any value other than `gmail` (even a typo) falls back to console, so mail never goes out by accident. |
 | **A guessed address is never sent to** | When the recipient is not in the address book, the email is a placeholder. `send_email` refuses it unless the reviewer typed a real address. The placeholder is one constant shared by the node that sets it and the node that checks it. |
+| **Transcription and drafting are two separate calls** | At first one call took the audio plus the email template and returned transcript, entities, and draft together. A memo asking Justin for lunch suggestions came back as an email to a team lead about a health check. Sending the same audio with only a short transcription instruction got the content right, so **the template was pulling the transcript toward "sentences that fit the form"**. The critic only compares against the transcript, so a wrong input still scores full marks. Now call ① sends audio plus a transcribe-only instruction (no structured output), and call ② drafts from that text alone. An empty transcript skips call ②. The cost: a normal memo now uses two calls instead of one. Foreign names can still be misheard; the reviewer fixes them on the review page. |
 | **Send failures return `False` instead of raising** | A Gmail outage records `send_status: 발송 실패` (send failed) and ends the run normally. Only the error type is logged, never the message, which could contain credentials. |
 
 _More decisions (translation strategy, language-specific critic rules) will be added in v2._
